@@ -1,5 +1,6 @@
 //! Cadenza GPUI views.
 
+mod actions;
 mod assets;
 #[doc(hidden)]
 pub mod fontcheck;
@@ -9,6 +10,7 @@ mod mount;
 mod shell;
 #[doc(hidden)]
 pub mod spike;
+mod tabs;
 pub mod theme;
 
 pub use mount::{MountedView, ViewBuilder, mount_modules};
@@ -40,6 +42,10 @@ pub fn run(modules: Vec<Box<dyn Module>>) {
     application()
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
+            fonts::register(cx);
+            gpui_component::init(cx);
+            gpui_component::Theme::global_mut(cx).mono_font_family = fonts::CODE_FAMILY.into();
+            actions::bind(cx);
             let bounds = Bounds::centered(
                 None,
                 size(px(theme::MAIN_WINDOW.0), px(theme::MAIN_WINDOW.1)),
@@ -63,9 +69,10 @@ pub fn run(modules: Vec<Box<dyn Module>>) {
                         ),
                         None => eprintln!("cadenza: adapter in use: unknown"),
                     }
-                    cx.new(|cx| {
+                    let shell = cx.new(|cx| {
                         shell::Shell::new(software, debug.then_some(started), solution.clone(), cx)
-                    })
+                    });
+                    cx.new(|cx| gpui_component::Root::new(shell, window, cx))
                 },
             );
             cx.spawn(async move |_| {

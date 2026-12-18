@@ -11,6 +11,13 @@ use crate::services::DocumentStore;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DocId(u64);
 
+impl DocId {
+    /// A number unique among documents of this store (for UI element ids).
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 /// How the file ended its lines when opened; restored on save. Text in memory always uses `\n`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LineEnding {

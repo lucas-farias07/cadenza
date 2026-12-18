@@ -15,6 +15,7 @@ macro_rules! icons {
 
 icons!(
     "menu",
+    "x",
     "hammer",
     "play",
     "bug",

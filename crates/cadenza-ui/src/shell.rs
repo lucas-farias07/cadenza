@@ -14,23 +14,15 @@ use gpui::{
     prelude::*, px, rgb, svg, uniform_list,
 };
 
+use crate::actions::{CloseTab, Save, SaveAll};
+use crate::tabs::Tabs;
 use crate::theme::{self, DARK, LIGHT, Palette};
 
 // Dummy data until the model exists (milestone 1+): not translated, see docs/architecture.md.
-const DUMMY_TABS: [&str; 2] = ["OrderService.cs", "Program.cs"];
 const DUMMY_DIAGNOSTIC: &str = "CS0219: 'retries' is assigned but its value is never used";
 const DUMMY_DIAGNOSTIC_AT: &str = "OrderService.cs:10";
 const DUMMY_COUNTS: [&str; 2] = ["0", "1"];
 const DUMMY_STATUS: [&str; 2] = ["C# 14", ".NET 10"];
-
-const CODE: &[&str] = &[
-    "namespace Shop.Api.Services;",
-    "",
-    "public class OrderService",
-    "{",
-    "    // editor with line numbers and syntax colours",
-    "}",
-];
 
 #[derive(Clone, Copy, PartialEq)]
 enum BottomTab {
@@ -39,6 +31,7 @@ enum BottomTab {
 }
 
 pub struct Shell {
+    pub(crate) tabs: Tabs,
     dark: bool,
     menu_visible: bool,
     bottom: BottomTab,
@@ -68,6 +61,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self {
+            tabs: Tabs::default(),
             explorer: None,
             rows: Vec::new(),
             selected: None,
@@ -82,6 +76,7 @@ impl Shell {
                 frame_ms: 0.0,
             }),
         };
+        sync_editor_theme(this.dark, None, cx);
         if let Some(path) = solution {
             this.load_solution(path, cx);
         }
@@ -120,7 +115,7 @@ impl Shell {
         .detach();
     }
 
-    fn click_row(&mut self, i: usize, cx: &mut Context<Self>) {
+    fn click_row(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get(i).cloned() else {
             return;
         };
@@ -131,6 +126,9 @@ impl Shell {
             e.toggle(&row.path);
             self.rows = e.rows();
         }
+        if row.kind == Kind::File {
+            self.open_file(&row.path, window, cx);
+        }
         cx.notify();
     }
 
@@ -139,11 +137,33 @@ impl Shell {
     }
 }
 
-fn color(hex: u32) -> Hsla {
+/// The editor widget has its own theme; make it follow ours (light/dark and the main colours).
+fn sync_editor_theme(dark: bool, window: Option<&mut Window>, cx: &mut gpui::App) {
+    use gpui_component::{Theme, ThemeMode};
+    Theme::change(
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        window,
+        cx,
+    );
+    let p = if dark { &DARK } else { &LIGHT };
+    let colors = &mut Theme::global_mut(cx).colors;
+    colors.background = color(p.pane);
+    colors.foreground = color(p.text);
+    colors.muted_foreground = color(p.text_muted);
+    colors.border = color(p.border);
+    colors.caret = color(p.text);
+    colors.selection = color(p.selection);
+}
+
+pub(crate) fn color(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
-fn icon(name: &'static str, hex: u32) -> impl IntoElement {
+pub(crate) fn icon(name: &'static str, hex: u32) -> impl IntoElement {
     svg()
         .path(format!("icons/{name}.svg"))
         .size(px(theme::ICON_SIZE))
@@ -151,7 +171,7 @@ fn icon(name: &'static str, hex: u32) -> impl IntoElement {
         .text_color(color(hex))
 }
 
-fn row(p: &Palette) -> gpui::Div {
+pub(crate) fn row(p: &Palette) -> gpui::Div {
     div()
         .flex()
         .flex_row()
@@ -164,7 +184,7 @@ fn row(p: &Palette) -> gpui::Div {
 }
 
 /// A tab: icon + title, blue marker on top when active.
-fn tab(
+pub(crate) fn tab(
     id: impl Into<ElementId>,
     p: &Palette,
     icon_name: Option<&'static str>,
@@ -258,8 +278,9 @@ impl Render for Shell {
             .child(div().flex_1())
             .child(
                 button("tb-theme", p, if self.dark { "sun" } else { "moon" }, None).on_click(
-                    cx.listener(|this, _, _, cx| {
+                    cx.listener(|this, _, window, cx| {
                         this.dark = !this.dark;
+                        sync_editor_theme(this.dark, Some(window), cx);
                         cx.notify();
                     }),
                 ),
@@ -279,17 +300,20 @@ impl Render for Shell {
                             (_, true) => "chevron-down",
                             (_, false) => "chevron-right",
                         };
-                        let mut d = div()
-                            .id(("tree-row", i))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(theme::GAP_TIGHT))
-                            .pl(px(r.depth as f32 * theme::TREE_INDENT))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| this.click_row(i, cx)))
-                            .child(icon(icon_name, p.text_muted))
-                            .child(r.name.clone());
+                        let mut d =
+                            div()
+                                .id(("tree-row", i))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(theme::GAP_TIGHT))
+                                .pl(px(r.depth as f32 * theme::TREE_INDENT))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.click_row(i, window, cx)
+                                }))
+                                .child(icon(icon_name, p.text_muted))
+                                .child(r.name.clone());
                         if this.selected.as_ref() == Some(&r.path) {
                             d = d.bg(color(p.selection));
                         }
@@ -345,36 +369,7 @@ impl Render for Shell {
                     .children(tree_empty),
             );
 
-        let code = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .p(px(theme::PAD_WIDE))
-            .children(CODE.iter().enumerate().map(|(i, line)| {
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(px(theme::CODE_GAP))
-                    .child(
-                        div()
-                            .w(px(theme::LINE_NUMBER_WIDTH))
-                            .text_color(color(p.text_muted))
-                            .child((i + 1).to_string()),
-                    )
-                    .child(div().font_family(crate::fonts::CODE_FAMILY).child(*line))
-            }));
-        let editor = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .bg(color(p.pane))
-            .child(
-                row(p)
-                    .gap(px(theme::GAP_TIGHT))
-                    .child(tab("et-order", p, None, DUMMY_TABS[0].into(), true))
-                    .child(tab("et-program", p, None, DUMMY_TABS[1].into(), false)),
-            )
-            .child(code);
+        let editor = self.render_editor(p, cx);
 
         let bottom_tabs = row(p)
             .gap(px(theme::GAP_TIGHT))
@@ -443,6 +438,7 @@ impl Render for Shell {
             .bg(color(p.status_bg))
             .text_color(color(p.status_text))
             .child(t("status.ready").to_string())
+            .children(self.tabs.error.clone())
             .children(
                 self.explorer
                     .is_some()
@@ -460,6 +456,12 @@ impl Render for Shell {
             .child(DUMMY_STATUS[1]);
 
         div()
+            .key_context("Shell")
+            .on_action(cx.listener(|this, _: &Save, _, cx| this.save_active(cx)))
+            .on_action(cx.listener(|this, _: &SaveAll, _, cx| this.save_all(cx)))
+            .on_action(
+                cx.listener(|this, _: &CloseTab, window, cx| this.request_close_active(window, cx)),
+            )
             .flex()
             .flex_col()
             .size_full()
@@ -474,6 +476,8 @@ impl Render for Shell {
                     .flex()
                     .flex_row()
                     .flex_1()
+                    .w_full()
+                    .min_w_0()
                     .min_h_0()
                     .child(left)
                     .child(editor),
