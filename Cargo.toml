@@ -14,6 +14,9 @@ cadenza-ui = { path = "crates/cadenza-ui" }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
 wgpu = "=31.0.1" # same version GPUI uses; only for the start-up adapter check
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 gpui-component = { version = "=1.0.0", features = ["tree-sitter-csharp"] }
 
 [profile.dev]

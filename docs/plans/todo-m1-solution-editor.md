@@ -12,8 +12,8 @@ none - ordinary code.
 - Tree-sitter C#; settings as TOML in `$XDG_CONFIG_HOME/cadenza/settings.toml`.
 
 ## Steps
-1. [NOW] `DocumentStore`: single owner of open content and version; open, edit, dirty flag, save via temp file + rename (no data loss), line endings kept. Tests with fake `FileSystem`.
-2. `SolutionService`: list projects of .sln/.slnx; per project, source files and TargetFramework(s) via msbuild; errors shown plainly (missing SDK/runtime named). Fixtures: small sln and slnx in `crates/cadenza-core/tests/fixtures`.
+1. `DocumentStore`: single owner of open content and version; open, edit, dirty flag, save via temp file + rename (no data loss), line endings kept. Tests with fake `FileSystem`.
+2. [NOW] `SolutionService`: list projects of .sln/.slnx; per project, source files and TargetFramework(s) via msbuild; errors shown plainly (missing SDK/runtime named). Fixtures: small sln and slnx in `crates/cadenza-core/tests/fixtures`.
 3. Net8/net9 best effort: check current support dates (do not promise before checking) and try fixture projects on both; report failures that are not tiny.
 4. Explorer: virtualized tree (solution > project > folders > files), selection, expand state, open on click. Files tab only; Git tab arrives in M5.
 5. Editor tabs: open, switch, close, dirty marker, save (Ctrl+S), save all, close-confirm inline (no popup windows). Highlighting from M0 spike wired to documents.

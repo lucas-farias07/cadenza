@@ -16,6 +16,8 @@ pub struct ProcessSpec {
     pub args: Vec<String>,
     pub cwd: Option<PathBuf>,
     pub env: Vec<(String, String)>,
+    /// The whole process group is killed when this passes. None = wait forever.
+    pub timeout: Option<std::time::Duration>,
 }
 
 #[derive(Clone, Debug)]

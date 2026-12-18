@@ -2,10 +2,17 @@
 //! one submodule per OS (`unix.rs`; a Windows one arrives with that port, M10), nowhere else.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
-use crate::io::FileSystem;
+use crate::io::{FileSystem, ProcessOutput, ProcessRunner, ProcessSpec};
+
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix as os;
 
 /// The real file system.
 #[derive(Clone, Copy, Default)]
@@ -41,6 +48,53 @@ impl FileSystem for StdFs {
     }
 }
 
+/// Runs real processes: stdin closed, output captured, optional timeout that kills the group.
+#[derive(Clone, Copy, Default)]
+pub struct StdProcess;
+
+fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
+}
+
+impl ProcessRunner for StdProcess {
+    fn run(&self, spec: &ProcessSpec) -> io::Result<ProcessOutput> {
+        let mut cmd = Command::new(&spec.program);
+        cmd.args(&spec.args)
+            .envs(spec.env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(cwd) = &spec.cwd {
+            cmd.current_dir(cwd);
+        }
+        os::own_process_group(&mut cmd);
+        let mut child = cmd.spawn()?;
+        let out = drain(child.stdout.take().expect("piped"));
+        let err = drain(child.stderr.take().expect("piped"));
+        let deadline = spec.timeout.map(|t| Instant::now() + t);
+        let status = loop {
+            if let Some(s) = child.try_wait()? {
+                break s;
+            }
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                os::kill_group(child.id());
+                let _ = child.wait();
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "process timed out"));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        Ok(ProcessOutput {
+            status: status.code(),
+            stdout: out.join().unwrap_or_default(),
+            stderr: err.join().unwrap_or_default(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -50,6 +104,32 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    fn sh(script: &str, timeout: Option<Duration>) -> io::Result<ProcessOutput> {
+        StdProcess.run(&ProcessSpec {
+            program: "sh".into(),
+            args: vec!["-c".into(), script.into()],
+            timeout,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn std_process_captures_output_and_closes_stdin() {
+        let o = sh("echo hi; echo oops >&2; cat; exit 3", None).unwrap();
+        assert_eq!(
+            (o.status, o.stdout.as_str(), o.stderr.as_str()),
+            (Some(3), "hi\n", "oops\n")
+        );
+    }
+
+    #[test]
+    fn std_process_timeout_kills_the_whole_group() {
+        let t = Instant::now();
+        let e = sh("sleep 30 & sleep 30", Some(Duration::from_millis(200))).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert!(t.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

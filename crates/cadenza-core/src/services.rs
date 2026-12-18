@@ -6,8 +6,12 @@ use std::io;
 use std::path::Path;
 
 use crate::document::DocId;
+use crate::solution::{Solution, SolutionError};
 
-pub trait SolutionService {}
+/// Reads a solution and its projects.
+pub trait SolutionService {
+    fn load(&self, solution: &Path) -> Result<Solution, SolutionError>;
+}
 /// Owns every open document's text, version and dirty flag.
 pub trait DocumentStore {
     /// Opens a file, or returns the id it already has.

@@ -9,6 +9,7 @@ pub mod i18n;
 pub mod io;
 pub mod module;
 pub mod services;
+pub mod solution;
 pub mod sys;
 
 pub use gate::{AllowAll, Feature, FeatureGate};
