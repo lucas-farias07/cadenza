@@ -70,15 +70,29 @@ pub struct Shell {
     menu_visible: bool,
     bottom: BottomTab,
     software: bool,
+    /// `--debug`: start-up time and frame-time readout. Off by default; no timers, it only
+    /// updates when something else makes the window redraw.
+    debug: Option<Debug>,
+}
+
+struct Debug {
+    started: std::time::Instant,
+    last_frame: Option<std::time::Instant>,
+    frame_ms: f32,
 }
 
 impl Shell {
-    pub fn new(software: bool) -> Self {
+    pub fn new(software: bool, debug: Option<std::time::Instant>) -> Self {
         Self {
             dark: true,
             menu_visible: true,
             bottom: BottomTab::Errors,
             software,
+            debug: debug.map(|started| Debug {
+                started,
+                last_frame: None,
+                frame_ms: 0.0,
+            }),
         }
     }
 
@@ -164,6 +178,17 @@ fn button(
 
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(d) = &mut self.debug {
+            let now = std::time::Instant::now();
+            match d.last_frame {
+                None => eprintln!(
+                    "cadenza: first frame after {:?}",
+                    now.duration_since(d.started)
+                ),
+                Some(last) => d.frame_ms = now.duration_since(last).as_secs_f32() * 1000.0,
+            }
+            d.last_frame = Some(now);
+        }
         let p = self.palette();
 
         let menu = self.menu_visible.then(|| {
@@ -365,6 +390,7 @@ impl Render for Shell {
             .child(t("status.ready").to_string())
             .children(self.software.then(|| t("gpu.software.warning").to_string()))
             .child(div().flex_1())
+            .children(self.debug.as_ref().map(|d| format!("{:.1} ms", d.frame_ms)))
             .child(icon("circle-x", p.status_text))
             .child("0")
             .child(icon("triangle-alert", p.status_text))

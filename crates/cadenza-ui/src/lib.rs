@@ -21,6 +21,8 @@ use gpui_platform::application;
 
 /// Starts the IDE. The public binary passes no modules.
 pub fn run(modules: Vec<Box<dyn Module>>) {
+    let started = std::time::Instant::now();
+    let debug = std::env::args().any(|a| a == "--debug");
     gpu::install_startup_panic_hook();
     let software = match gpu::check(std::env::args().any(|a| a == gpu::SOFTWARE_FLAG)) {
         gpu::Check::Run { software } => software,
@@ -53,7 +55,7 @@ pub fn run(modules: Vec<Box<dyn Module>>) {
                         ),
                         None => eprintln!("cadenza: adapter in use: unknown"),
                     }
-                    cx.new(|_| shell::Shell::new(software))
+                    cx.new(|_| shell::Shell::new(software, debug.then_some(started)))
                 },
             )
             .detach_and_log_err(cx);
