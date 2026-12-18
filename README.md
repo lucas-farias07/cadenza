@@ -11,7 +11,8 @@ Linux with a Vulkan-capable GPU driver. Expected to work on GPUs from 2015 onwar
 Without a usable GPU driver Cadenza prints a message and exits (`--software-render` allows the slow CPU renderer).
 
 ## Build
-Rust 1.100 or newer. `cargo run --release -p cadenza-app`. On NixOS, use `nix-shell project.nix` (you write your own; it is not in the repo).
+Rust 1.100 or newer. `cargo run --release -p cadenza-app`.
+Releases will start to be published once it is kind of usable.
 
 ## Licence
 GPL-3.0. See `LICENSE`.
