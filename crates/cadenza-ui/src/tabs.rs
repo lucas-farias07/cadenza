@@ -78,6 +78,8 @@ fn language_for(path: &Path) -> &'static str {
 
 impl Shell {
     pub fn open_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        // The same file reached through a symlink or `./` must not open twice.
+        let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let id = match self.tabs.docs.open(path) {
             Ok(id) => id,
             Err(e) => {
@@ -113,6 +115,9 @@ impl Shell {
     }
 
     fn activate(&mut self, id: DocId, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs.open.iter().any(|o| o.id == id) {
+            return;
+        }
         self.tabs.active = Some(id);
         if let Some(o) = self.tabs.open.iter().find(|o| o.id == id) {
             window.focus(&o.editor.read(cx).focus_handle(cx), cx);

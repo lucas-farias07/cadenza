@@ -29,7 +29,9 @@ struct Doc {
     path: PathBuf,
     text: String,
     version: u64,
-    saved_version: u64,
+    /// Hash of the text as last read or saved; `dirty` is whether the text differs from it.
+    saved_hash: u64,
+    dirty: bool,
     ending: LineEnding,
     bom: bool,
 }
@@ -48,6 +50,13 @@ impl<F: FileSystem> Documents<F> {
             docs: BTreeMap::new(),
         }
     }
+}
+
+fn hash(text: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
 }
 
 const BOM: char = '\u{feff}';
@@ -72,13 +81,15 @@ impl<F: FileSystem> DocumentStore for Documents<F> {
         };
         let id = DocId(self.next);
         self.next += 1;
+        let saved_hash = hash(&text);
         self.docs.insert(
             id,
             Doc {
                 path: path.to_path_buf(),
                 text,
                 version: 0,
-                saved_version: 0,
+                saved_hash,
+                dirty: false,
                 ending,
                 bom,
             },
@@ -99,15 +110,14 @@ impl<F: FileSystem> DocumentStore for Documents<F> {
     }
 
     fn is_dirty(&self, id: DocId) -> bool {
-        self.docs
-            .get(&id)
-            .is_some_and(|d| d.version != d.saved_version)
+        self.docs.get(&id).is_some_and(|d| d.dirty)
     }
 
     fn edit(&mut self, id: DocId, text: String) {
         if let Some(d) = self.docs.get_mut(&id)
             && d.text != text
         {
+            d.dirty = hash(&text) != d.saved_hash;
             d.text = text;
             d.version += 1;
         }
@@ -130,7 +140,8 @@ impl<F: FileSystem> DocumentStore for Documents<F> {
             out.push_str(&d.text);
         }
         self.fs.write_atomic(&d.path, &out)?;
-        d.saved_version = d.version;
+        d.saved_hash = hash(&d.text);
+        d.dirty = false;
         Ok(())
     }
 
@@ -199,6 +210,15 @@ mod tests {
         d.save(id).unwrap();
         assert!(!d.is_dirty(id));
         assert_eq!(fs.files.borrow()[Path::new("a.cs")], "class B {}\n");
+    }
+
+    #[test]
+    fn document_store_undo_back_to_the_saved_text_is_clean() {
+        let (mut d, _, id) = store("a");
+        d.edit(id, "ab".into());
+        assert!(d.is_dirty(id));
+        d.edit(id, "a".into());
+        assert!(!d.is_dirty(id));
     }
 
     #[test]

@@ -70,6 +70,9 @@ pub struct FileSettings<F: FileSystem> {
     /// Set when the file existed but could not be read; the original is copied to `.bak` before
     /// the first save so a hand-edited file is never lost.
     broken: bool,
+    /// The file exists but could not be read at all (e.g. not UTF-8): it cannot be backed up as
+    /// text, so saving is refused rather than overwriting it.
+    unreadable: bool,
     /// Why the file was not used (shown once in the UI).
     pub load_problem: Option<String>,
 }
@@ -81,25 +84,54 @@ impl<F: FileSystem> FileSettings<F> {
         let mut this = Self {
             current: Settings::default(),
             broken: false,
+            unreadable: false,
             load_problem: None,
             fs,
             path,
         };
         if this.fs.exists(&this.path) {
-            let parsed = this
-                .fs
-                .read_to_string(&this.path)
-                .map_err(|e| e.to_string())
-                .and_then(|text| toml::from_str::<Settings>(&text).map_err(|e| e.to_string()));
-            match parsed {
-                Ok(s) => this.current = s,
+            match this.fs.read_to_string(&this.path) {
+                Ok(text) => this.parse(&text),
                 Err(e) => {
-                    this.broken = true;
+                    this.unreadable = true;
                     this.load_problem = Some(format!("{}: {e}", this.path.display()));
                 }
             }
         }
         this
+    }
+
+    /// Takes every valid key and ignores the invalid ones (named in `load_problem`), so one bad
+    /// value does not reset the rest.
+    fn parse(&mut self, text: &str) {
+        let table = match text.parse::<toml::Table>() {
+            Ok(t) => t,
+            Err(e) => {
+                self.broken = true;
+                self.load_problem = Some(format!("{}: {e}", self.path.display()));
+                return;
+            }
+        };
+        let mut good = toml::Table::new();
+        let mut bad = Vec::new();
+        for (k, v) in table {
+            let mut one = toml::Table::new();
+            one.insert(k.clone(), v.clone());
+            if toml::Value::Table(one).try_into::<Settings>().is_ok() {
+                good.insert(k, v);
+            } else {
+                bad.push(k);
+            }
+        }
+        self.current = toml::Value::Table(good).try_into().unwrap_or_default();
+        if !bad.is_empty() {
+            self.broken = true;
+            self.load_problem = Some(format!(
+                "{}: invalid value for {}",
+                self.path.display(),
+                bad.join(", ")
+            ));
+        }
     }
 }
 
@@ -109,6 +141,13 @@ impl<F: FileSystem> SettingsStore for FileSettings<F> {
     }
 
     fn set(&mut self, new: Settings) -> io::Result<()> {
+        if self.unreadable {
+            // The new values still apply for this session.
+            self.current = new;
+            return Err(io::Error::other(
+                "the existing settings file is unreadable; fix or delete it to save",
+            ));
+        }
         if self.broken {
             if let Ok(old) = self.fs.read_to_string(&self.path) {
                 let mut bak = self.path.clone().into_os_string();
@@ -238,5 +277,16 @@ mod tests {
         let text = fs.0.borrow()[Path::new(PATH)].clone();
         assert!(text.contains("future_key = 7"), "{text}");
         assert!(text.contains("menu_visible = false"));
+    }
+
+    #[test]
+    fn settings_one_bad_value_keeps_the_valid_ones() {
+        let fs = FakeFs::default();
+        fs.0.borrow_mut()
+            .insert(PATH.into(), "theme = 5\nmenu_visible = false\n".into());
+        let s = FileSettings::load(fs, PATH.into());
+        assert!(!s.get().menu_visible);
+        assert_eq!(s.get().theme, Theme::Dark);
+        assert!(s.load_problem.as_deref().unwrap().contains("theme"));
     }
 }

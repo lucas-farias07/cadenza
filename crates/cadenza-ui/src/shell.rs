@@ -27,6 +27,8 @@ enum Sdk {
     Checking,
     Version(String),
     Missing,
+    /// `dotnet` is there but failed (message from dotnet).
+    Failed(String),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -123,7 +125,9 @@ impl Shell {
             this.update(cx, |this, cx| {
                 this.sdk = match result {
                     Ok(v) => Sdk::Version(v),
-                    Err(_) => Sdk::Missing,
+                    Err(SolutionError::DotnetMissing) => Sdk::Missing,
+                    Err(SolutionError::Dotnet(m)) => Sdk::Failed(m),
+                    Err(SolutionError::Io(e)) => Sdk::Failed(e.to_string()),
                 };
                 cx.notify();
             })
@@ -515,6 +519,7 @@ impl Render for Shell {
                 Sdk::Checking => String::new(),
                 Sdk::Version(v) => format!(".NET {v}"),
                 Sdk::Missing => t("status.no_sdk").to_string(),
+                Sdk::Failed(m) => format!("dotnet: {}", m.lines().next().unwrap_or_default()),
             });
 
         div()
