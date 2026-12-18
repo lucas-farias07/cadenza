@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use cadenza_core::explorer::{Explorer, Kind, Row};
 use cadenza_core::i18n::t;
 use cadenza_core::services::{SettingsStore, SolutionService};
-use cadenza_core::settings::{FileSettings, Theme};
+use cadenza_core::settings::FileSettings;
 use cadenza_core::solution::{Dotnet, SolutionError};
 use cadenza_core::sys::StdProcess;
 use cadenza_core::sys::{StdFs, settings_path};
@@ -16,7 +16,8 @@ use gpui::{
     prelude::*, px, rgb, svg, uniform_list,
 };
 
-use crate::actions::{CloseTab, OpenSettings, Save, SaveAll};
+use crate::actions::*;
+use crate::menu::Cmd;
 use crate::settings_page::SettingsPage;
 use crate::tabs::Tabs;
 use crate::theme::{self, DARK, LIGHT, Palette};
@@ -39,6 +40,11 @@ pub struct Shell {
     /// Why settings could not be read or saved, for the status bar.
     pub(crate) settings_error: Option<String>,
     pub(crate) settings_page: Option<SettingsPage>,
+    pub(crate) open_menu: Option<usize>,
+    /// Alt was tapped while the menu bar is hidden: show it until a command runs or Esc.
+    pub(crate) menu_peek: bool,
+    /// A short message for the status bar (e.g. "Not available yet.").
+    pub(crate) note: Option<String>,
     bottom: BottomTab,
     software: bool,
     /// What the explorer shows: nothing, a message (loading or an error), or the tree.
@@ -79,6 +85,9 @@ impl Shell {
             settings,
             settings_error,
             settings_page: None,
+            open_menu: None,
+            menu_peek: false,
+            note: None,
             bottom: BottomTab::Errors,
             software,
             debug: debug.map(|started| Debug {
@@ -95,7 +104,7 @@ impl Shell {
     }
 
     /// Reads the solution on a background thread; the window stays responsive meanwhile.
-    fn load_solution(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(crate) fn load_solution(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.solution_note = Some(t("solution.loading").to_string());
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -260,51 +269,55 @@ impl Render for Shell {
         }
         let p = self.palette();
 
-        let menu = self.settings.get().menu_visible.then(|| {
-            row(p).children(
-                [
-                    "menu.file",
-                    "menu.edit",
-                    "menu.view",
-                    "menu.build",
-                    "menu.debug",
-                    "menu.tools",
-                    "menu.help",
-                ]
-                .map(|k| div().child(t(k).to_string())),
-            )
-        });
+        let menu = self.render_menu_bar(p, cx);
 
+        let tool = |id: &'static str,
+                    icon_name: &'static str,
+                    label: Option<&'static str>,
+                    cmd: Cmd,
+                    cx: &mut Context<Self>| {
+            button(id, p, icon_name, label)
+                .on_click(cx.listener(move |this, _, window, cx| this.run_cmd(cmd, window, cx)))
+        };
         let toolbar = row(p)
-            .child(button("tb-menu", p, "menu", None).on_click(cx.listener(
-                |this, _, window, cx| {
-                    this.change_settings(window, cx, |s| s.menu_visible = !s.menu_visible);
-                },
-            )))
-            .child(button("tb-build", p, "hammer", Some("toolbar.build")))
-            .child(button("tb-run", p, "play", Some("toolbar.run")))
-            .child(button("tb-debug", p, "bug", Some("toolbar.debug")))
-            .child(button("tb-stop", p, "square", Some("toolbar.stop")))
+            .child(tool("tb-menu", "menu", None, Cmd::ToggleMenu, cx))
+            .child(tool(
+                "tb-build",
+                "hammer",
+                Some("toolbar.build"),
+                Cmd::Build,
+                cx,
+            ))
+            .child(tool("tb-run", "play", Some("toolbar.run"), Cmd::Run, cx))
+            .child(tool(
+                "tb-debug",
+                "bug",
+                Some("toolbar.debug"),
+                Cmd::Debug,
+                cx,
+            ))
+            .child(tool(
+                "tb-stop",
+                "square",
+                Some("toolbar.stop"),
+                Cmd::Stop,
+                cx,
+            ))
             .child(div().flex_1())
-            .child(
-                button("tb-settings", p, "sliders-horizontal", None).on_click(
-                    cx.listener(|this, _, window, cx| this.toggle_settings_page(window, cx)),
-                ),
-            )
-            .child(
-                button(
-                    "tb-theme",
-                    p,
-                    if self.dark() { "sun" } else { "moon" },
-                    None,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let dark = this.dark();
-                    this.change_settings(window, cx, |s| {
-                        s.theme = if dark { Theme::Light } else { Theme::Dark }
-                    });
-                })),
-            );
+            .child(tool(
+                "tb-settings",
+                "sliders-horizontal",
+                None,
+                Cmd::Settings,
+                cx,
+            ))
+            .child(tool(
+                "tb-theme",
+                if self.dark() { "sun" } else { "moon" },
+                None,
+                Cmd::ToggleTheme,
+                cx,
+            ));
 
         let tree = uniform_list(
             "tree",
@@ -458,6 +471,7 @@ impl Render for Shell {
             .bg(color(p.status_bg))
             .text_color(color(p.status_text))
             .child(t("status.ready").to_string())
+            .children(self.note.clone())
             .children(self.tabs.error.clone())
             .children(self.settings_error.clone())
             .children(
@@ -478,13 +492,50 @@ impl Render for Shell {
 
         div()
             .key_context("Shell")
-            .on_action(cx.listener(|this, _: &Save, _, cx| this.save_active(cx)))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                this.toggle_settings_page(window, cx)
+            .on_modifiers_changed(
+                cx.listener(|this, ev: &gpui::ModifiersChangedEvent, _, cx| {
+                    // Alt alone shows a hidden menu bar for a moment.
+                    if ev.modifiers.alt && !this.settings.get().menu_visible && !this.menu_peek {
+                        this.menu_peek = true;
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_action(cx.listener(|this, _: &OpenSolution, window, cx| {
+                this.run_cmd(Cmd::OpenSolution, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &SaveAll, _, cx| this.save_all(cx)))
             .on_action(
-                cx.listener(|this, _: &CloseTab, window, cx| this.request_close_active(window, cx)),
+                cx.listener(|this, _: &Save, window, cx| this.run_cmd(Cmd::Save, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SaveAll, window, cx| this.run_cmd(Cmd::SaveAll, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &CloseTab, window, cx| {
+                    this.run_cmd(Cmd::CloseTab, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &Quit, window, cx| this.run_cmd(Cmd::Quit, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ToggleMenu, window, cx| {
+                this.run_cmd(Cmd::ToggleMenu, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| {
+                this.run_cmd(Cmd::ToggleTheme, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.run_cmd(Cmd::Settings, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &Build, window, cx| this.run_cmd(Cmd::Build, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &Run, window, cx| this.run_cmd(Cmd::Run, window, cx)))
+            .on_action(cx.listener(|this, _: &StartDebugging, window, cx| {
+                this.run_cmd(Cmd::Debug, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &Stop, window, cx| this.run_cmd(Cmd::Stop, window, cx)),
             )
             .flex()
             .flex_col()

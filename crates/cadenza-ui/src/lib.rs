@@ -6,6 +6,7 @@ mod assets;
 pub mod fontcheck;
 mod fonts;
 mod gpu;
+mod menu;
 mod mount;
 mod settings_page;
 mod shell;

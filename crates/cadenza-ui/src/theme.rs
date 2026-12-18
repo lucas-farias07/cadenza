@@ -65,3 +65,4 @@ pub const MAIN_WINDOW: (f32, f32) = (1100.0, 700.0);
 pub const FONT_CHECK_WINDOW: (f32, f32) = (1000.0, 900.0);
 pub const SETTINGS_LABEL_WIDTH: f32 = 220.0;
 pub const SETTINGS_FIELD_WIDTH: f32 = 260.0;
+pub const MENU_MIN_WIDTH: f32 = 220.0;
