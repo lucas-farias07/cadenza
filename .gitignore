@@ -1,0 +1,47 @@
+.claude/.qa-stamp
+.claude/.qa-count
+.claude/.push-stamp
+# secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+credentials.json
+secrets/
+# dependencies and build output
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+# logs and OS/editor junk
+*.log
+.DS_Store
+.idea/
+# Rust / cargo
+/target/
+**/*.rs.bk
+perf.data*
+flamegraph*.svg
+*.profraw
+# local environment (per machine)
+project.nix
+.dotnet-local/
+.direnv/
+shell.nix
+result
+result-*
+# dotnet test projects used for manual checks
+bin/
+obj/
+# editors, local claude settings
+.vscode/
+.zed/
+.claude/settings.local.json
+# release artefacts (canary pipeline is post-launch)
+/dist/

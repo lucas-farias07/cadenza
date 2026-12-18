@@ -1,0 +1,5 @@
+#!/bin/sh
+# mise-find-path <substring-or-glob>  -> tracked+untracked (non-ignored) paths matching, max 50.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+[ -n "$1" ] || { echo "usage: mise-find-path <pattern>" >&2; exit 2; }
+{ git ls-files -co --exclude-standard 2>/dev/null || find . -type f -not -path './.git/*' | sed 's|^\./||'; } | grep -iF -- "$1" | head -50

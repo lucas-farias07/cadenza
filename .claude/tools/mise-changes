@@ -1,0 +1,10 @@
+#!/bin/sh
+# mise-changes  -> what differs from HEAD (status + diffstat) and unpushed commits, lockfiles excluded (count shown).
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+x=':(exclude)*.lock :(exclude)*-lock.json :(exclude)*-lock.yaml :(exclude)go.sum :(exclude)*.snap'
+git status --short -- . $x
+git diff HEAD --stat -- . $x | tail -1
+n=$(git status --short | wc -l); m=$(git status --short -- . $x | wc -l)
+[ "$n" -gt "$m" ] && echo "($((n-m)) lockfile/generated changes hidden)"
+u=$(git log --oneline @{u}..HEAD 2>/dev/null); [ -n "$u" ] && { echo "unpushed:"; echo "$u"; }
+exit 0

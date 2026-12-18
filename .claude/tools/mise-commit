@@ -1,0 +1,34 @@
+#!/bin/sh
+# mise-commit <feature|none> <step|-> "<title>" "<body>" [--status review|done] [files...]
+# Finishes a plan step in one call: moves [NOW], optionally renames the plan, stages the plan + the given files (or uses what is already staged), builds the commit message. Refuses if other changes are already staged.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+here=$(cd "$(dirname "$0")" && pwd)
+[ $# -ge 4 ] || { echo 'usage: mise-commit <feature|none> <step|-> "<title>" "<body>" [--status review|done] [files...]' >&2; exit 2; }
+feat=$1; step=$2; title=$3; body=$4; shift 4
+[ ${#title} -le 50 ] || { echo "title is ${#title} chars, max 50" >&2; exit 2; }
+status=; [ "$1" = --status ] && { status=$2; shift 2; }
+pre=$(git diff --cached --name-only)
+if [ $# -gt 0 ] && [ -n "$pre" ]; then echo "index already has staged changes (they would join this commit): $pre; commit or unstage them first" >&2; exit 1; fi
+if [ $# -eq 0 ] && [ "$feat" = none ] && [ -z "$pre" ]; then echo "nothing staged: pass the files to commit" >&2; exit 2; fi
+trailer="Plan: $feat
+Step: $step"
+if [ "$feat" != none ]; then
+  plan=$(ls docs/plans/*-"$feat".md 2>/dev/null | head -1); [ -f "$plan" ] || { echo "no plan '$feat'" >&2; exit 1; }
+  bak=$(mktemp); cp "$plan" "$bak"; old=$plan
+  [ "$step" = - ] || "$here/mise-mark-step" "$feat" "$step" >/dev/null || { rm -f "$bak"; exit 1; }
+  if [ -n "$status" ]; then
+    from=${plan##*/}; from=${from%%-*}
+    "$here/mise-set-plan-status" "$feat" "$status" >/dev/null || { rm -f "$bak"; exit 1; }
+    [ "$from" = "$status" ] || trailer="$trailer
+Status: $from -> $status"
+    plan=docs/plans/$status-$feat.md
+  fi
+  git add -A -- docs/plans
+fi
+[ $# -eq 0 ] || git add -- "$@"
+if out=$(printf '%s\n\n%s\n\n%s\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n' "$title" "$body" "$trailer" | git commit -q -F - 2>&1); then
+  [ -z "$bak" ] || rm -f "$bak"; git log -1 --format='committed %h %s'
+else
+  if [ -n "$bak" ]; then [ "$plan" = "$old" ] || git mv "$plan" "$old" 2>/dev/null || mv "$plan" "$old"; cp "$bak" "$old"; rm -f "$bak"; fi
+  printf '%s\n' "$out" >&2; echo "commit failed; plan restored. Fix the cause and run again." >&2; exit 1
+fi

@@ -1,0 +1,17 @@
+#!/bin/sh
+# mise-verify <feature>  -> runs each `command` in the plan's ## Verify (exit code only). One PASS/FAIL line each, last 15 lines of a failure.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+[ -n "$1" ] || { echo "usage: mise-verify <feature>" >&2; exit 2; }
+f=$(ls docs/plans/*-"$1".md 2>/dev/null | head -1); [ -f "$f" ] || { echo "no plan '$1'" >&2; exit 1; }
+list=$(mktemp); out=$(mktemp)
+awk '/^## /{s=substr($0,4)} s=="Verify" && match($0,/`[^`]+`/){print substr($0,RSTART+1,RLENGTH-2)}' "$f" > "$list"
+[ -s "$list" ] || { echo "no Verify commands in $f"; rm -f "$list" "$out"; exit 1; }
+pass=0; total=0
+while IFS= read -r c; do
+  total=$((total+1))
+  if sh -c "$c" > "$out" 2>&1 < /dev/null; then pass=$((pass+1)); echo "PASS $c"
+  else echo "FAIL $c"; tail -15 "$out" | cut -c1-300 | sed 's/^/    /'; fi
+done < "$list"
+rm -f "$list" "$out"
+echo "$pass/$total passed"
+[ "$pass" -eq "$total" ]

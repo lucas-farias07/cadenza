@@ -1,0 +1,20 @@
+#!/bin/sh
+# mise-check-plan <feature|path>  -> format problems as "file:line: problem", or OK.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+[ -n "$1" ] || { echo "usage: mise-check-plan <feature|path>" >&2; exit 2; }
+f=$1; [ -f "$f" ] || f=$(ls docs/plans/*-"$1".md 2>/dev/null | head -1)
+[ -f "$f" ] || { echo "no plan '$1'" >&2; exit 1; }
+mode=$(sed -n 's/^Formal mode.*: *\([a-z-]*\) *$/\1/p' AGENTS.md 2>/dev/null | head -1)
+out=$(awk -v f="$f" -v mode="$mode" '
+function bad(l, m) { printf "%s:%d: %s\n", f, l, m }
+BEGIN { ok = mode=="off" ? "^none$" : mode=="tla-only" ? "^(none|tla)$" : mode=="lean-only" ? "^(none|lean)$" : "^(none|tla|lean|tla\\+lean)$" }
+/^## /{ sec=substr($0,4); seen[sec]=NR; next }
+sec=="Verify" && /`[^`]+`/ { vcmd=1 }
+sec=="Rigor" && !r && NF { r=1; if ($1 !~ /^(none|tla|lean|tla\+lean)$/) bad(NR, "Rigor must start with none|tla|lean|tla+lean"); else if ($1 !~ ok) bad(NR, "Rigor " $1 " not allowed by Formal mode: " mode) }
+sec=="Steps" && /^[0-9]+\. / { step=1; s++; if ($0 ~ /\[NOW\]/) { now++; if (now>1) bad(NR, "more than one [NOW]") } next }
+/^ +update: /{ if (!step) bad(NR, "update: not under a step") ; next }
+/^update: /{ bad(NR, "update: must be indented under a step") }
+sec=="Steps" && NF && !/^ / && !/^<!--/ { bad(NR, "step lines must be numbered (\"N. \") or indented") }
+END { n=split("Goal Rigor Tools Steps Verify", req, " "); for (i=1;i<=n;i++) if (!(req[i] in seen)) bad(0, "missing section ## " req[i]); if (seen["Verify"] && !vcmd) bad(seen["Verify"], "Verify needs at least one runnable `command`"); if (seen["Steps"] && !s) bad(seen["Steps"], "no numbered steps") }' "$f")
+[ -n "$out" ] && echo "$out" || echo OK
+exit 0

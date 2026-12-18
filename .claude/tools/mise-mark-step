@@ -1,0 +1,15 @@
+#!/bin/sh
+# mise-mark-step <feature> <n|clear>  -> moves the [NOW] marker to step n (the step last done). Only the marker moves.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+[ $# -eq 2 ] || { echo "usage: mise-mark-step <feature> <n|clear>" >&2; exit 2; }
+set -- "$1" "$2" $(ls docs/plans/*-"$1".md 2>/dev/null)
+[ $# -eq 3 ] || { echo "need exactly one plan matching '$1', got $(($#-2))" >&2; exit 1; }
+n=$2; [ "$n" = clear ] && n=
+case $n in *[!0-9]*) echo "n must be a step number or 'clear'" >&2; exit 2;; esac
+tmp=$(mktemp) || exit 1
+awk -v n="$n" '
+/^[0-9]+\. \[NOW\] /{ sub(/\[NOW\] /, "") }
+n != "" && !done && $0 ~ ("^" n "\\. ") { sub(/^[0-9]+\. /, "&[NOW] "); done=1 }
+{ print } END { exit (n != "" && !done) }' "$3" > "$tmp" || { rm -f "$tmp"; echo "no step $n in $3" >&2; exit 1; }
+cat "$tmp" > "$3"; rm -f "$tmp"
+grep -n '^[0-9]*\. \[NOW\]' "$3" || echo "marker cleared"

@@ -1,0 +1,11 @@
+#!/bin/sh
+# mise-set-plan-status <feature> <todo|review|done>  -> renames the plan prefix (status change, content untouched).
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+[ $# -eq 2 ] || { echo "usage: mise-set-plan-status <feature> <todo|review|done>" >&2; exit 2; }
+case $2 in todo|review|done) ;; *) echo "status must be todo|review|done" >&2; exit 2;; esac
+set -- "$1" "$2" $(ls docs/plans/*-"$1".md 2>/dev/null)
+[ $# -eq 3 ] || { echo "need exactly one plan matching '$1', got $(($#-2))" >&2; exit 1; }
+new=docs/plans/$2-$1.md
+[ "$3" = "$new" ] && { echo "already $2"; exit 0; }
+git mv "$3" "$new" 2>/dev/null || mv "$3" "$new"
+echo "$3 -> $new"

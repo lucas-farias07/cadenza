@@ -1,0 +1,12 @@
+#!/bin/sh
+# mise-list-plans [todo|review|done|all]  -> "status feature [at step N]: goal". Default: todo+review (done is ignored).
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+case "${1:-open}" in open) g='todo review';; all) g='todo review done';; *) g=$1;; esac
+for s in $g; do
+  for f in docs/plans/$s-*.md; do
+    [ -e "$f" ] || continue
+    n=${f##*/}; n=${n#"$s"-}; n=${n%.md}
+    at=$(awk '/^[0-9]+\. \[NOW\]/{sub(/\./,"",$1); print " [at step " $1 "]"; exit}' "$f")
+    echo "$s $n$at: $(awk '/^## Goal/{getline; print; exit}' "$f")"
+  done
+done

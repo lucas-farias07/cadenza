@@ -1,0 +1,12 @@
+#!/bin/sh
+# mise-run <test|check|lint>  -> runs that command from AGENTS.md. PASS = one line; FAIL = last 40 lines. Full log: $TMPDIR/mise-last-run.log
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+case $1 in test) K=Test;; check) K=Check;; lint) K=Lint;; *) echo "usage: mise-run <test|check|lint>" >&2; exit 2;; esac
+cmd=$(sed -n "s/^- $K[^:]*: \`\(.*\)\`[^\`]*\$/\1/p" AGENTS.md 2>/dev/null | head -1)
+case $cmd in ''|'<'*|none*|None*) echo "no $1 command set in AGENTS.md"; exit 2;; esac
+log=${TMPDIR:-/tmp}/mise-last-run.log
+s=$(date +%s); sh -c "$cmd" > "$log" 2>&1; rc=$?
+t=$(( $(date +%s) - s )); n=$(wc -l < "$log")
+if [ $rc -eq 0 ]; then echo "PASS $1 (${t}s, $n lines hidden): $(tail -1 "$log" | cut -c1-120)"
+else echo "FAIL $1 exit $rc (${t}s, last 40 of $n lines, full log: $log)"; tail -40 "$log" | cut -c1-300; fi
+exit $rc

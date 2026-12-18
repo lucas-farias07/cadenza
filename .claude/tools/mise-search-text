@@ -1,0 +1,8 @@
+#!/bin/sh
+# mise-search-text <regex> [path...]  -> file:line:text, ignored files skipped, max 60 lines, never docs/plans/done-*.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+[ -n "$1" ] || { echo "usage: mise-search-text <regex> [path...]" >&2; exit 2; }
+pat=$1; shift
+[ $# -eq 0 ] && set -- .
+{ git grep -nIE --untracked -e "$pat" -- "$@" ':!docs/plans/done-*' 2>/dev/null \
+  || grep -rnIE -- "$pat" "$@" --exclude-dir=.git; } | cut -c1-200 | head -60

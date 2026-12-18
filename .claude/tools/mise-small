@@ -1,0 +1,21 @@
+#!/bin/sh
+# mise-small "<what>" "<target>" [files...]  -> logs a small change in docs/small_changes.md and commits it with Plan: none.
+# Stages exactly the given files (or uses what is already staged if none given); refuses if other changes are staged. Format: "<date time>: <what> - <target>".
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+[ $# -ge 2 ] || { echo 'usage: mise-small "<what>" "<target>" [files...]' >&2; exit 2; }
+what=$1; target=$2; shift 2
+log=docs/small_changes.md
+pre=$(git diff --cached --name-only)
+if [ $# -gt 0 ] && [ -n "$pre" ]; then echo "index already has staged changes (they would join this commit): $pre; commit or unstage them first" >&2; exit 1; fi
+if [ $# -eq 0 ] && [ -z "$pre" ]; then echo "nothing staged: pass the files to commit" >&2; exit 2; fi
+mkdir -p docs
+[ -e "$log" ] || printf '# Small changes\n\n' > "$log"
+printf '%s: %s - %s\n' "$(date '+%Y-%m-%d %H:%M')" "$what" "$target" >> "$log"
+git add -- "$@" "$log"
+if out=$(git commit -q -m "$(printf '%s' "$what" | cut -c1-50)" -m "$what ($target)" -m "Plan: none
+Step: -" -m "Co-Authored-By: Claude <noreply@anthropic.com>" 2>&1); then
+  tail -1 "$log"; git log -1 --format='committed %h'
+else
+  sed '$d' "$log" > "$log.tmp" && mv "$log.tmp" "$log"; git reset -q -- "$log" 2>/dev/null
+  printf '%s\n' "$out" >&2; exit 1
+fi

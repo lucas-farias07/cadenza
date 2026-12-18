@@ -1,0 +1,21 @@
+#!/bin/sh
+# mise-resume [feature]  -> open plan(s), the next step (with its update: lines), Verify commands, git state. For session start / after compaction.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -n "$1" ]; then plans=$(ls docs/plans/*-"$1".md 2>/dev/null | head -1); else plans=$(ls docs/plans/todo-*.md docs/plans/review-*.md 2>/dev/null); fi
+[ -n "$plans" ] || echo "no open plans"
+count=$(printf '%s\n' "$plans" | grep -c .)
+for f in $plans; do
+  b=${f##*/}; st=${b%%-*}; n=${b#*-}; n=${n%.md}
+  now=$(awk '/^[0-9]+\. \[NOW\]/{sub(/\./,"",$1);print $1;exit}' "$f")
+  total=$(awk '/^## /{s=substr($0,4)} s=="Steps" && /^[0-9]+\. /{t++} END{print t+0}' "$f")
+  nx=$(( ${now:-0} + 1 ))
+  echo "$st $n: next step $nx of $total. Goal: $(awk '/^## Goal/{getline;print;exit}' "$f")"
+  [ "$count" -eq 1 ] || continue
+  if [ "$nx" -gt "$total" ]; then echo "all steps done: mise-verify $n, then set the status"
+  else awk -v n="$nx" '/^## /{s=substr($0,4)} s=="Steps" && /^[0-9]+\. /{split($0,a,".");c=a[1]} s=="Steps" && c==n && !/^ *<!--/{print}' "$f"; fi
+  echo "verify:"; awk '/^## /{s=substr($0,4)} s=="Verify" && /`/{print}' "$f"
+done
+[ "$count" -gt 1 ] && echo "several open plans: run mise-resume <feature> for the next step"
+"$here/mise-changes"
+exit 0

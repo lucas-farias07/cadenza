@@ -1,0 +1,39 @@
+#!/bin/sh
+# mise-audit  -> gaps in the mise layout, one per line, or OK. Read-only.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+for f in AGENTS.md README.md docs/architecture.md docs/PROJECT_STACK.md docs/small_changes.md .claude/settings.json \
+  .claude/hooks/lint.sh .claude/hooks/qa-gate.sh .claude/hooks/push-gate.sh .claude/hooks/commit-msg.sh .claude/hooks/pre-commit.sh \
+  .claude/tools/mise-list-plans .claude/tools/mise-set-plan-status .claude/tools/mise-mark-step \
+  .claude/tools/mise-check-plan .claude/tools/mise-find-path .claude/tools/mise-search-text \
+  .claude/tools/mise-small .claude/tools/mise-resume .claude/tools/mise-run .claude/tools/mise-verify .claude/tools/mise-commit .claude/tools/mise-changes .claude/tools/mise-formal-gaps .claude/tools/mise-audit \
+  .claude/agents/qa-quick.md .claude/agents/qa-deep.md .claude/agents/fixer.md \
+  .claude/agents/fixer-deep.md .claude/agents/mise-modeler.md .claude/agents/mise-prover.md \
+  .claude/agents/mise-architect.md .claude/agents/mise-designer.md .claude/agents/mise-tester.md .claude/agents/qa-change-reviewer.md; do
+  [ -e "$f" ] || { echo "missing: $f"; continue; }
+  case $f in *.sh|.claude/tools/*) [ -x "$f" ] || echo "not executable: $f";; esac
+done
+hp=$(git config core.hooksPath 2>/dev/null)
+if [ -n "$hp" ]; then
+  grep -rqs 'claude/hooks/pre-commit.sh' "$hp" .husky 2>/dev/null || echo "core.hooksPath=$hp: git ignores .git/hooks; make your hooks manager run .claude/hooks/pre-commit.sh and commit-msg.sh"
+else
+  [ -x .git/hooks/pre-commit ] || echo "pre-commit hook not installed: ln -s ../../.claude/hooks/pre-commit.sh .git/hooks/pre-commit"
+  [ -x .git/hooks/commit-msg ] || echo "commit-msg hook not installed: ln -s ../../.claude/hooks/commit-msg.sh .git/hooks/commit-msg"
+fi
+[ -e AGENTS.md ] && ! grep -Eq '^Formal mode.*: *(tla-lean|tla-only|lean-only|off) *$' AGENTS.md && echo "AGENTS.md: Formal mode line missing or invalid"
+[ -d docs/plans ] || echo "missing: docs/plans/"
+[ -e AGENTS.md ] && [ "$(wc -l < AGENTS.md)" -gt 70 ] && echo "AGENTS.md over 70 lines"
+[ -e AGENTS.md ] && grep -n '`<cmd>`' AGENTS.md | cut -d: -f1 | while read -r n; do echo "AGENTS.md:$n: unfilled <cmd>"; done
+[ -e CLAUDE.md ] || echo "missing: CLAUDE.md (should say: See @AGENTS.md)"
+if [ -e CLAUDE.md ]; then grep -q '@AGENTS.md' CLAUDE.md && [ "$(wc -l < CLAUDE.md)" -le 2 ] || echo "CLAUDE.md should only say: See @AGENTS.md"; fi
+if [ -e .claude/settings.json ]; then
+  for k in PostToolUse Stop PreToolUse 'Bash(.claude/tools/\*)'; do grep -q "$k" .claude/settings.json || echo "settings.json lacks $k"; done
+fi
+[ -e .gitignore ] && grep -q 'qa-stamp' .gitignore || echo ".gitignore lacks .claude/.*-stamp"
+grep -qxF '.env' .gitignore 2>/dev/null || echo ".gitignore lacks .env"
+git ls-files | grep -E '(^|/)(\.env(\.[^/]*)?|id_rsa|[^/]*\.(pem|key))$' | grep -Ev '\.env\.(example|sample|template)$' | while read -r f; do echo "tracked secret-looking file: $f (git rm --cached, rotate it if it was pushed)"; done
+for p in docs/plans/*.md; do
+  [ -e "$p" ] || continue; b=${p##*/}
+  case $b in _template.md|todo-*|review-*|done-*) ;; *) echo "$p: name must start todo-|review-|done-";; esac
+done
+if grep -lE '^(tla|lean)' docs/plans/*.md >/dev/null 2>&1 && [ ! -d docs/formal ]; then echo "missing: docs/formal/ (a plan has Rigor tla/lean)"; fi
+exit 0

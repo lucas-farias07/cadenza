@@ -1,0 +1,6 @@
+#!/bin/sh
+# mise-formal-gaps  -> any sorry/axiom in the Lean model (must print nothing), and specs lacking a .cfg.
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 1
+grep -rnE '\b(sorry|axiom)\b' docs/formal/lean --include='*.lean' 2>/dev/null
+for t in docs/formal/tla/*.tla; do [ -e "$t" ] && [ ! -e "${t%.tla}.cfg" ] && echo "$t: no .cfg"; done
+exit 0
