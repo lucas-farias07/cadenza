@@ -14,6 +14,11 @@ mod unix;
 #[cfg(unix)]
 use unix as os;
 
+/// The settings file path; None if the home directory is unknown.
+pub fn settings_path() -> Option<std::path::PathBuf> {
+    os::config_dir().map(|d| d.join("settings.toml"))
+}
+
 /// The real file system.
 #[derive(Clone, Copy, Default)]
 pub struct StdFs;
@@ -45,6 +50,10 @@ impl FileSystem for StdFs {
 
     fn exists(&self, path: &Path) -> bool {
         path.exists()
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        fs::create_dir_all(path)
     }
 }
 

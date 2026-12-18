@@ -8,6 +8,8 @@ pub trait FileSystem {
     /// Must not lose the old file if the write fails (temp file + rename).
     fn write_atomic(&self, path: &Path, contents: &str) -> io::Result<()>;
     fn exists(&self, path: &Path) -> bool;
+    /// Creates the folder and its parents (used for the settings folder, never for user files).
+    fn create_dir_all(&self, path: &Path) -> io::Result<()>;
 }
 
 #[derive(Clone, Debug, Default)]

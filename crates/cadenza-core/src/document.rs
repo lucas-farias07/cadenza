@@ -176,6 +176,9 @@ mod tests {
         fn exists(&self, p: &Path) -> bool {
             self.files.borrow().contains_key(p)
         }
+        fn create_dir_all(&self, _: &Path) -> io::Result<()> {
+            Ok(())
+        }
     }
 
     fn store(content: &str) -> (Documents<FakeFs>, FakeFs, DocId) {

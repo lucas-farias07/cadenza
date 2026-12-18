@@ -7,6 +7,7 @@ pub mod fontcheck;
 mod fonts;
 mod gpu;
 mod mount;
+mod settings_page;
 mod shell;
 #[doc(hidden)]
 pub mod spike;

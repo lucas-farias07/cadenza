@@ -6,9 +6,11 @@ use std::path::Path;
 
 use cadenza_core::document::{DocId, Documents};
 use cadenza_core::i18n::t;
-use cadenza_core::services::DocumentStore;
+use cadenza_core::services::{DocumentStore, SettingsStore};
 use cadenza_core::sys::StdFs;
-use gpui::{Context, Div, Entity, Focusable, Subscription, Window, div, prelude::*, px};
+use gpui::{
+    Context, Div, Entity, Focusable, FontFeatures, Subscription, Window, div, prelude::*, px,
+};
 use gpui_component::input::{Editor, EditorState, InputEvent};
 
 use crate::shell::{Shell, color, icon, row, tab};
@@ -170,6 +172,14 @@ impl Shell {
     }
 
     pub fn render_editor(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        if self.settings_page.is_some() {
+            return div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .bg(color(p.pane))
+                .child(self.render_settings(p, cx));
+        }
         let strip = self
             .tabs
             .open
@@ -239,6 +249,11 @@ impl Shell {
                 .p(px(theme::PAD_WIDE))
                 .text_color(color(p.text_muted))
                 .child(t("editor.empty").to_string()),
+        };
+        let body = if self.settings.get().ligatures {
+            body
+        } else {
+            body.font_features(FontFeatures::disable_ligatures())
         };
         div()
             .flex()

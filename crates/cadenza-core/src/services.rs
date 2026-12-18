@@ -6,6 +6,7 @@ use std::io;
 use std::path::Path;
 
 use crate::document::DocId;
+use crate::settings::Settings;
 use crate::solution::{Solution, SolutionError};
 
 /// Reads a solution and its projects.
@@ -32,4 +33,9 @@ pub trait BuildService {}
 pub trait LanguageServer {}
 pub trait Debugger {}
 pub trait VersionControl {}
-pub trait SettingsStore {}
+/// The one settings file.
+pub trait SettingsStore {
+    fn get(&self) -> &Settings;
+    /// Applies and saves. The new values stay in effect even if the write fails (the error says so).
+    fn set(&mut self, settings: Settings) -> io::Result<()>;
+}

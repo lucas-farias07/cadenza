@@ -16,6 +16,7 @@ macro_rules! icons {
 icons!(
     "menu",
     "x",
+    "sliders-horizontal",
     "hammer",
     "play",
     "bug",

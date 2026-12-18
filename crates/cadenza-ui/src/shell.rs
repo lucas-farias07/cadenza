@@ -6,15 +6,18 @@ use std::path::PathBuf;
 
 use cadenza_core::explorer::{Explorer, Kind, Row};
 use cadenza_core::i18n::t;
-use cadenza_core::services::SolutionService;
+use cadenza_core::services::{SettingsStore, SolutionService};
+use cadenza_core::settings::{FileSettings, Theme};
 use cadenza_core::solution::{Dotnet, SolutionError};
 use cadenza_core::sys::StdProcess;
+use cadenza_core::sys::{StdFs, settings_path};
 use gpui::{
     AnyElement, Context, ElementId, Hsla, IntoElement, Render, SharedString, Window, div,
     prelude::*, px, rgb, svg, uniform_list,
 };
 
-use crate::actions::{CloseTab, Save, SaveAll};
+use crate::actions::{CloseTab, OpenSettings, Save, SaveAll};
+use crate::settings_page::SettingsPage;
 use crate::tabs::Tabs;
 use crate::theme::{self, DARK, LIGHT, Palette};
 
@@ -32,8 +35,10 @@ enum BottomTab {
 
 pub struct Shell {
     pub(crate) tabs: Tabs,
-    dark: bool,
-    menu_visible: bool,
+    pub(crate) settings: FileSettings<StdFs>,
+    /// Why settings could not be read or saved, for the status bar.
+    pub(crate) settings_error: Option<String>,
+    pub(crate) settings_page: Option<SettingsPage>,
     bottom: BottomTab,
     software: bool,
     /// What the explorer shows: nothing, a message (loading or an error), or the tree.
@@ -60,14 +65,20 @@ impl Shell {
         solution: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let settings = FileSettings::load(StdFs, settings_path().unwrap_or_default());
+        let settings_error = settings
+            .load_problem
+            .as_ref()
+            .map(|p| format!("{} {p}", t("settings.ignored")));
         let mut this = Self {
             tabs: Tabs::default(),
             explorer: None,
             rows: Vec::new(),
             selected: None,
             solution_note: None,
-            dark: true,
-            menu_visible: true,
+            settings,
+            settings_error,
+            settings_page: None,
             bottom: BottomTab::Errors,
             software,
             debug: debug.map(|started| Debug {
@@ -76,7 +87,7 @@ impl Shell {
                 frame_ms: 0.0,
             }),
         };
-        sync_editor_theme(this.dark, None, cx);
+        this.apply_settings(None, cx);
         if let Some(path) = solution {
             this.load_solution(path, cx);
         }
@@ -133,12 +144,12 @@ impl Shell {
     }
 
     fn palette(&self) -> &'static Palette {
-        if self.dark { &DARK } else { &LIGHT }
+        if self.dark() { &DARK } else { &LIGHT }
     }
 }
 
 /// The editor widget has its own theme; make it follow ours (light/dark and the main colours).
-fn sync_editor_theme(dark: bool, window: Option<&mut Window>, cx: &mut gpui::App) {
+pub(crate) fn sync_editor_theme(dark: bool, window: Option<&mut Window>, cx: &mut gpui::App) {
     use gpui_component::{Theme, ThemeMode};
     Theme::change(
         if dark {
@@ -249,7 +260,7 @@ impl Render for Shell {
         }
         let p = self.palette();
 
-        let menu = self.menu_visible.then(|| {
+        let menu = self.settings.get().menu_visible.then(|| {
             row(p).children(
                 [
                     "menu.file",
@@ -265,25 +276,34 @@ impl Render for Shell {
         });
 
         let toolbar = row(p)
-            .child(
-                button("tb-menu", p, "menu", None).on_click(cx.listener(|this, _, _, cx| {
-                    this.menu_visible = !this.menu_visible;
-                    cx.notify();
-                })),
-            )
+            .child(button("tb-menu", p, "menu", None).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.change_settings(window, cx, |s| s.menu_visible = !s.menu_visible);
+                },
+            )))
             .child(button("tb-build", p, "hammer", Some("toolbar.build")))
             .child(button("tb-run", p, "play", Some("toolbar.run")))
             .child(button("tb-debug", p, "bug", Some("toolbar.debug")))
             .child(button("tb-stop", p, "square", Some("toolbar.stop")))
             .child(div().flex_1())
             .child(
-                button("tb-theme", p, if self.dark { "sun" } else { "moon" }, None).on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.dark = !this.dark;
-                        sync_editor_theme(this.dark, Some(window), cx);
-                        cx.notify();
-                    }),
+                button("tb-settings", p, "sliders-horizontal", None).on_click(
+                    cx.listener(|this, _, window, cx| this.toggle_settings_page(window, cx)),
                 ),
+            )
+            .child(
+                button(
+                    "tb-theme",
+                    p,
+                    if self.dark() { "sun" } else { "moon" },
+                    None,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let dark = this.dark();
+                    this.change_settings(window, cx, |s| {
+                        s.theme = if dark { Theme::Light } else { Theme::Dark }
+                    });
+                })),
             );
 
         let tree = uniform_list(
@@ -439,6 +459,7 @@ impl Render for Shell {
             .text_color(color(p.status_text))
             .child(t("status.ready").to_string())
             .children(self.tabs.error.clone())
+            .children(self.settings_error.clone())
             .children(
                 self.explorer
                     .is_some()
@@ -458,6 +479,9 @@ impl Render for Shell {
         div()
             .key_context("Shell")
             .on_action(cx.listener(|this, _: &Save, _, cx| this.save_active(cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.toggle_settings_page(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &SaveAll, _, cx| this.save_all(cx)))
             .on_action(
                 cx.listener(|this, _: &CloseTab, window, cx| this.request_close_active(window, cx)),
@@ -467,7 +491,7 @@ impl Render for Shell {
             .size_full()
             .bg(color(p.background))
             .text_color(color(p.text))
-            .font_family(crate::fonts::UI_FAMILY)
+            .font_family(self.settings.get().ui_font.clone())
             .text_size(px(theme::FONT_SIZE_UI))
             .children(menu)
             .child(toolbar)
