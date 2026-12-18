@@ -9,3 +9,4 @@ Format: `<date time>: <description of change> - <target of the fix, change or fe
 2026-12-18 10:16: Record idle CPU with a file open - docs/perf/m1.md
 2026-12-18 10:21: Fix remaining M1 QA data-safety items - document, settings, tabs, shell
 2026-12-18 11:59: QA-deep fixes: open guard, explorer, label scan, settings no-op, Vulkan-only GPU check - m1 qa
+2026-12-18 11:59: Record deferred QA items in M10 plan - docs

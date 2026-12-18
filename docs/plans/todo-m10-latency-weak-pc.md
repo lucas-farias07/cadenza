@@ -23,6 +23,12 @@ none - measurement work.
 9. Windows: not in the launch milestones; ask the user whether and when to schedule a port (DirectX 11).
 10. Milestone close: fmt, clippy, test, deny, commit, hand-verify list, STOP. Launch = M0-M8 + M10.
 
+## Carried over from the M0/M1 performance QA (design needed, so not patched early)
+- Per keystroke the text is copied three times and hashed (~2 ms/MB). Make the editor own the text; `Documents` takes a snapshot only at save and for the dirty check.
+- Large-file mode: build the editor off the UI thread, no highlighting or line numbers past a size, and lift the 10 MB open limit set in `tabs.rs` only once memory per MB is measured (the editor takes ~70x the file size today).
+- `prefer_integrated_gpu`: `set_var`/`remove_var` in `gpu.rs` run after driver threads may exist. Re-exec Cadenza with the variable set instead, and strip it from child process environments.
+- Parallel, cancellable project loading (one `dotnet msbuild` per project, serial today).
+
 ## Verify
 - `.claude/tools/mise-run lint`: clean
 - `.claude/tools/mise-run test`: green
