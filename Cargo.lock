@@ -732,6 +732,7 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui_platform",
+ "wgpu",
 ]
 
 [[package]]

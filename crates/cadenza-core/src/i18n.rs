@@ -69,6 +69,11 @@ const EN: &[(&str, &str)] = &[
         "gpu.software.warning",
         "Software renderer: expect slow drawing.",
     ),
+    ("gpu.nodisplay.title", "Cadenza could not open a window"),
+    (
+        "gpu.nodisplay.body",
+        "No display was found, or the Wayland/X11 libraries could not be loaded. Run it from a graphical session.",
+    ),
 ];
 
 const PT_BR: &[(&str, &str)] = &[
@@ -107,6 +112,14 @@ const PT_BR: &[(&str, &str)] = &[
     (
         "gpu.software.warning",
         "Renderizador por software: o desenho será lento.",
+    ),
+    (
+        "gpu.nodisplay.title",
+        "O Cadenza não conseguiu abrir uma janela",
+    ),
+    (
+        "gpu.nodisplay.body",
+        "Nenhum display foi encontrado, ou as bibliotecas Wayland/X11 não puderam ser carregadas. Execute-o em uma sessão gráfica.",
     ),
 ];
 

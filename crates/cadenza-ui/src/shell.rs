@@ -69,14 +69,16 @@ pub struct Shell {
     dark: bool,
     menu_visible: bool,
     bottom: BottomTab,
+    software: bool,
 }
 
 impl Shell {
-    pub fn new() -> Self {
+    pub fn new(software: bool) -> Self {
         Self {
             dark: true,
             menu_visible: true,
             bottom: BottomTab::Errors,
+            software,
         }
     }
 
@@ -361,6 +363,7 @@ impl Render for Shell {
             .bg(color(p.status_bg))
             .text_color(color(p.status_text))
             .child(t("status.ready").to_string())
+            .children(self.software.then(|| t("gpu.software.warning").to_string()))
             .child(div().flex_1())
             .child(icon("circle-x", p.status_text))
             .child("0")
