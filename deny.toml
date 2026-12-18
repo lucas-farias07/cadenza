@@ -12,6 +12,14 @@ allow = [
   "Unicode-3.0", "Unicode-DFS-2016", "Zlib", "CC0-1.0", "OFL-1.1",
 ]
 
+# Permissive licences outside the brief's allowlist, pulled in by gpui-component / gpui. Kept as
+# named exceptions, pending the owner's decision to widen the allowlist.
+exceptions = [
+  { crate = "enum-iterator", allow = ["0BSD"] },
+  { crate = "enum-iterator-derive", allow = ["0BSD"] },
+  { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

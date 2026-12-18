@@ -12,6 +12,8 @@ license = "GPL-3.0-only"
 cadenza-core = { path = "crates/cadenza-core" }
 cadenza-ui = { path = "crates/cadenza-ui" }
 gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+gpui-component = { version = "=1.0.0", features = ["tree-sitter-csharp"] }
 
 [profile.dev]
 debug = "line-tables-only"

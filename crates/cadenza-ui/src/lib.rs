@@ -3,6 +3,8 @@
 mod assets;
 mod mount;
 mod shell;
+#[doc(hidden)]
+pub mod spike;
 pub mod theme;
 
 pub use mount::{MountedView, ViewBuilder, mount_modules};
