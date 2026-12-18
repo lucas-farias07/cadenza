@@ -1,6 +1,9 @@
 //! Cadenza GPUI views.
 
 mod assets;
+#[doc(hidden)]
+pub mod fontcheck;
+mod fonts;
 mod mount;
 mod shell;
 #[doc(hidden)]

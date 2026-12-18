@@ -279,7 +279,7 @@ impl Render for Shell {
                                 .text_color(color(p.text_muted))
                                 .child((i + 1).to_string()),
                         )
-                        .child(*line)
+                        .child(div().font_family(crate::fonts::CODE_FAMILY).child(*line))
                 }));
         let editor = div()
             .flex()
@@ -375,6 +375,7 @@ impl Render for Shell {
             .size_full()
             .bg(color(p.background))
             .text_color(color(p.text))
+            .font_family(crate::fonts::UI_FAMILY)
             .text_size(px(theme::FONT_SIZE_UI))
             .children(menu)
             .child(toolbar)
