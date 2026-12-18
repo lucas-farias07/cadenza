@@ -1,0 +1,393 @@
+//! The main window. Milestone 0: dummy data, real layout and theme.
+
+use std::ops::Range;
+
+use cadenza_core::i18n::t;
+use gpui::{
+    AnyElement, Context, ElementId, Hsla, IntoElement, Render, SharedString, Window, div,
+    prelude::*, px, rgb, svg, uniform_list,
+};
+
+use crate::theme::{self, DARK, LIGHT, Palette};
+
+struct TreeRow {
+    depth: usize,
+    icon: &'static str,
+    name: &'static str,
+}
+
+const TREE: &[TreeRow] = &[
+    TreeRow {
+        depth: 0,
+        icon: "files",
+        name: "Shop.slnx",
+    },
+    TreeRow {
+        depth: 1,
+        icon: "chevron-down",
+        name: "Shop.Api",
+    },
+    TreeRow {
+        depth: 2,
+        icon: "folder",
+        name: "Services",
+    },
+    TreeRow {
+        depth: 3,
+        icon: "file-code",
+        name: "OrderService.cs",
+    },
+    TreeRow {
+        depth: 2,
+        icon: "file-code",
+        name: "Program.cs",
+    },
+    TreeRow {
+        depth: 1,
+        icon: "chevron-right",
+        name: "Shop.Tests",
+    },
+];
+const SELECTED_ROW: usize = 3;
+
+const CODE: &[&str] = &[
+    "namespace Shop.Api.Services;",
+    "",
+    "public class OrderService",
+    "{",
+    "    // editor with line numbers and syntax colours",
+    "}",
+];
+
+#[derive(Clone, Copy, PartialEq)]
+enum BottomTab {
+    Errors,
+    Output,
+}
+
+pub struct Shell {
+    dark: bool,
+    menu_visible: bool,
+    bottom: BottomTab,
+}
+
+impl Shell {
+    pub fn new() -> Self {
+        Self {
+            dark: true,
+            menu_visible: true,
+            bottom: BottomTab::Errors,
+        }
+    }
+
+    fn palette(&self) -> &'static Palette {
+        if self.dark { &DARK } else { &LIGHT }
+    }
+}
+
+fn color(hex: u32) -> Hsla {
+    rgb(hex).into()
+}
+
+fn icon(name: &'static str, hex: u32) -> impl IntoElement {
+    svg()
+        .path(format!("icons/{name}.svg"))
+        .size(px(14.))
+        .flex_none()
+        .text_color(color(hex))
+}
+
+fn row(p: &Palette) -> gpui::Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(theme::GAP))
+        .px(px(theme::PAD_X))
+        .py(px(theme::PAD_Y))
+        .border_b(px(theme::BORDER_WIDTH))
+        .border_color(color(p.border))
+}
+
+/// A tab: icon + title, blue marker on top when active.
+fn tab(
+    id: impl Into<ElementId>,
+    p: &Palette,
+    icon_name: Option<&'static str>,
+    title: SharedString,
+    active: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let mut d = div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.))
+        .px(px(8.))
+        .border_t(px(theme::TAB_MARKER))
+        .border_color(if active {
+            color(p.accent)
+        } else {
+            color(p.pane)
+        })
+        .cursor_pointer();
+    if active {
+        d = d.bg(color(p.pane));
+    }
+    if let Some(name) = icon_name {
+        d = d.child(icon(name, p.text_muted));
+    }
+    d.child(title)
+}
+
+fn button(
+    id: &'static str,
+    p: &Palette,
+    icon_name: &'static str,
+    label: Option<&'static str>,
+) -> gpui::Stateful<gpui::Div> {
+    let mut d = div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.))
+        .cursor_pointer()
+        .child(icon(icon_name, p.text));
+    if let Some(label) = label {
+        d = d.child(t(label).to_string());
+    }
+    d
+}
+
+impl Render for Shell {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+
+        let menu = self.menu_visible.then(|| {
+            row(p).children(
+                [
+                    "menu.file",
+                    "menu.edit",
+                    "menu.view",
+                    "menu.build",
+                    "menu.debug",
+                    "menu.tools",
+                    "menu.help",
+                ]
+                .map(|k| div().child(t(k).to_string())),
+            )
+        });
+
+        let toolbar = row(p)
+            .child(
+                button("tb-menu", p, "menu", None).on_click(cx.listener(|this, _, _, cx| {
+                    this.menu_visible = !this.menu_visible;
+                    cx.notify();
+                })),
+            )
+            .child(button("tb-build", p, "hammer", Some("toolbar.build")))
+            .child(button("tb-run", p, "play", Some("toolbar.run")))
+            .child(button("tb-debug", p, "bug", Some("toolbar.debug")))
+            .child(button("tb-stop", p, "square", Some("toolbar.stop")))
+            .child(div().flex_1())
+            .child(
+                button("tb-theme", p, if self.dark { "sun" } else { "moon" }, None).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.dark = !this.dark;
+                        cx.notify();
+                    }),
+                ),
+            );
+
+        let tree = uniform_list(
+            "tree",
+            TREE.len(),
+            cx.processor(move |this, range: Range<usize>, _, _| {
+                let p = this.palette();
+                range
+                    .map(|i| {
+                        let r = &TREE[i];
+                        let mut d = div()
+                            .id(("tree-row", i))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(4.))
+                            .pl(px(r.depth as f32 * 10.))
+                            .child(icon(r.icon, p.text_muted))
+                            .child(r.name);
+                        if i == SELECTED_ROW {
+                            d = d.bg(color(p.selection));
+                        }
+                        d
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .flex_1();
+
+        let left = div()
+            .flex()
+            .flex_col()
+            .w(px(theme::LEFT_PANE_WIDTH))
+            .flex_none()
+            .bg(color(p.pane))
+            .border_r(px(theme::BORDER_WIDTH))
+            .border_color(color(p.border))
+            .child(
+                row(p)
+                    .gap(px(4.))
+                    .child(tab(
+                        "lt-files",
+                        p,
+                        Some("files"),
+                        t("tab.files").to_string().into(),
+                        true,
+                    ))
+                    .child(tab(
+                        "lt-git",
+                        p,
+                        Some("git-branch"),
+                        t("tab.git").to_string().into(),
+                        false,
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .p(px(theme::PAD_X))
+                    .child(tree),
+            );
+
+        let code =
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .p(px(8.))
+                .children(CODE.iter().enumerate().map(|(i, line)| {
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .w(px(18.))
+                                .text_color(color(p.text_muted))
+                                .child((i + 1).to_string()),
+                        )
+                        .child(*line)
+                }));
+        let editor = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .bg(color(p.pane))
+            .child(
+                row(p)
+                    .gap(px(4.))
+                    .child(tab("et-order", p, None, "OrderService.cs".into(), true))
+                    .child(tab("et-program", p, None, "Program.cs".into(), false)),
+            )
+            .child(code);
+
+        let bottom_tabs = row(p)
+            .gap(px(4.))
+            .child(
+                tab(
+                    "bt-errors",
+                    p,
+                    Some("triangle-alert"),
+                    t("tab.errors").to_string().into(),
+                    self.bottom == BottomTab::Errors,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.bottom = BottomTab::Errors;
+                    cx.notify();
+                })),
+            )
+            .child(
+                tab(
+                    "bt-output",
+                    p,
+                    Some("terminal"),
+                    t("tab.output").to_string().into(),
+                    self.bottom == BottomTab::Output,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.bottom = BottomTab::Output;
+                    cx.notify();
+                })),
+            );
+        let bottom_body: AnyElement = if self.bottom == BottomTab::Errors {
+            row(p)
+                .border_b_0()
+                .child(icon("triangle-alert", p.warning))
+                .child("CS0219: 'retries' is assigned but its value is never used")
+                .child(
+                    div()
+                        .ml_auto()
+                        .text_color(color(p.text_muted))
+                        .child("OrderService.cs:10"),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .p(px(theme::PAD_X))
+                .child("Build started...")
+                .into_any_element()
+        };
+        let bottom = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .h(px(theme::BOTTOM_PANEL_HEIGHT))
+            .bg(color(p.pane))
+            .border_t(px(theme::BORDER_WIDTH))
+            .border_color(color(p.border))
+            .child(bottom_tabs)
+            .child(bottom_body);
+
+        let status = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(theme::GAP))
+            .px(px(8.))
+            .py(px(theme::PAD_Y))
+            .bg(color(p.status_bg))
+            .text_color(color(p.status_text))
+            .child(t("status.ready").to_string())
+            .child(div().flex_1())
+            .child(icon("circle-x", p.status_text))
+            .child("0")
+            .child(icon("triangle-alert", p.status_text))
+            .child("1")
+            .child("C# 14")
+            .child(".NET 10");
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(color(p.background))
+            .text_color(color(p.text))
+            .text_size(px(theme::FONT_SIZE_UI))
+            .children(menu)
+            .child(toolbar)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h_0()
+                    .child(left)
+                    .child(editor),
+            )
+            .child(bottom)
+            .child(status)
+    }
+}
