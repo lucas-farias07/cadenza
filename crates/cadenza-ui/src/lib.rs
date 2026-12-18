@@ -17,6 +17,9 @@ pub mod theme;
 
 pub use mount::{MountedView, ViewBuilder, mount_modules};
 
+use cadenza_core::services::SettingsStore;
+use cadenza_core::settings::FileSettings;
+use cadenza_core::sys::{StdFs, settings_path};
 use cadenza_core::{Module, PRODUCT_NAME, Services};
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use gpui_platform::application;
@@ -32,7 +35,12 @@ pub fn run(modules: Vec<Box<dyn Module>>) {
         .find(|a| !a.starts_with("--"))
         .map(|a| std::fs::canonicalize(&a).unwrap_or_else(|_| a.into()));
     let flag = |name: &str| std::env::args().any(|a| a == name);
-    let software = match gpu::check(flag(gpu::SOFTWARE_FLAG), flag(gpu::PREFER_IGPU_FLAG)) {
+    // The GPU is chosen before any window exists, so this one setting is read here, early.
+    let prefer_igpu = flag(gpu::PREFER_IGPU_FLAG)
+        || FileSettings::load(StdFs, settings_path().unwrap_or_default())
+            .get()
+            .prefer_integrated_gpu;
+    let software = match gpu::check(flag(gpu::SOFTWARE_FLAG), prefer_igpu) {
         gpu::Check::Run { software } => software,
         gpu::Check::Stop(message) => {
             eprintln!("{message}");

@@ -34,6 +34,8 @@ pub struct Settings {
     pub animations: bool,
     pub low_resource_mode: bool,
     pub ligatures: bool,
+    /// Two-GPU machines: use the integrated GPU and never wake the discrete one. Read at start-up.
+    pub prefer_integrated_gpu: bool,
     pub editor_font: String,
     pub ui_font: String,
     /// Language server to use per language (`csharp`, `fsharp`); read from M3 on.
@@ -49,6 +51,7 @@ impl Default for Settings {
             animations: false,
             low_resource_mode: false,
             ligatures: true,
+            prefer_integrated_gpu: false,
             editor_font: "Cascadia Code".into(),
             ui_font: "Inter".into(),
             language_servers: BTreeMap::from([

@@ -2,16 +2,17 @@
 # Measures the release binary: time to first frame, idle CPU, and memory with the GPU path split out.
 # Run inside the Nix shell, in a graphical session:
 #   nix-shell project.nix --run "sh scripts/measure.sh [--seconds N]"      (default 60 s idle sample)
+#   nix-shell project.nix --run "sh scripts/measure.sh --solution path/to/X.slnx"   (open a solution)
 #   nix-shell project.nix --run "sh scripts/measure.sh --full"             (adds the glibc 2.27 build)
 # Numbers from a VM or llvmpipe are NOT speed numbers (see docs/plans/review-m0-gate.md).
 set -e
 cd "$(dirname "$0")/.."
-SECS=60; FULL=
-while [ $# -gt 0 ]; do case $1 in --seconds) SECS=$2; shift;; --full) FULL=1;; esac; shift; done
+SECS=60; FULL=; SOLUTION=
+while [ $# -gt 0 ]; do case $1 in --seconds) SECS=$2; shift;; --full) FULL=1;; --solution) SOLUTION=$2; shift;; esac; shift; done
 BIN=target/release/cadenza-app
 [ -x "$BIN" ] || cargo build --release -p cadenza-app >&2
 LOG=$(mktemp); trap 'kill $PID 2>/dev/null; rm -f "$LOG"' EXIT
-"$BIN" --debug >"$LOG" 2>&1 &
+"$BIN" --debug $SOLUTION >"$LOG" 2>&1 &
 PID=$!
 # Wait (up to 20 s) for the first frame, then let start-up settle; fail loudly if the app died.
 i=0; until grep -q 'first frame' "$LOG" 2>/dev/null; do

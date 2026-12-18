@@ -72,6 +72,8 @@ const EN: &[(&str, &str)] = &[
     ("settings.ui_font", "Interface font"),
     ("settings.ls.csharp", "C# language server"),
     ("settings.ls.fsharp", "F# language server"),
+    ("settings.prefer_igpu", "Prefer the integrated GPU"),
+    ("settings.restart", "Takes effect after restarting."),
     ("settings.on", "On"),
     ("settings.off", "Off"),
     (
@@ -177,6 +179,8 @@ const PT_BR: &[(&str, &str)] = &[
     ("settings.ui_font", "Fonte da interface"),
     ("settings.ls.csharp", "Servidor de linguagem C#"),
     ("settings.ls.fsharp", "Servidor de linguagem F#"),
+    ("settings.prefer_igpu", "Preferir a GPU integrada"),
+    ("settings.restart", "Vale após reiniciar."),
     ("settings.on", "Ligado"),
     ("settings.off", "Desligado"),
     ("settings.later", "Salvo; passa a valer em um marco futuro."),

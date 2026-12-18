@@ -51,6 +51,20 @@ fn no_adapter_message() -> String {
     )
 }
 
+/// Vulkan loader pattern for NVIDIA's driver (`VK_LOADER_DRIVERS_DISABLE`).
+const HIDE_DISCRETE_DRIVER: &str = "*nvidia*";
+
+fn enumerate() -> Vec<wgpu::AdapterInfo> {
+    let instance = Instance::new(InstanceDescriptor {
+        backends: Backends::VULKAN | Backends::GL,
+        ..InstanceDescriptor::new_without_display_handle()
+    });
+    gpui::block_on(instance.enumerate_adapters(Backends::VULKAN | Backends::GL))
+        .iter()
+        .map(|a| a.get_info())
+        .collect()
+}
+
 pub fn check(allow_software: bool, prefer_igpu: bool) -> Check {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none() {
         return Check::Stop(format!(
@@ -59,15 +73,20 @@ pub fn check(allow_software: bool, prefer_igpu: bool) -> Check {
             t("gpu.nodisplay.body")
         ));
     }
-    let instance = Instance::new(InstanceDescriptor {
-        backends: Backends::VULKAN | Backends::GL,
-        ..InstanceDescriptor::new_without_display_handle()
-    });
-    let adapters: Vec<_> =
-        gpui::block_on(instance.enumerate_adapters(Backends::VULKAN | Backends::GL))
-            .iter()
-            .map(|a| a.get_info())
-            .collect();
+    // Opt-in: hide NVIDIA's Vulkan driver so a hybrid laptop never wakes its discrete GPU (waking
+    // it costs ~1.7 s at start-up, measured). If that leaves no hardware adapter (an NVIDIA-only
+    // machine), put the driver back and look again.
+    let hide = prefer_igpu && std::env::var_os("VK_LOADER_DRIVERS_DISABLE").is_none();
+    if hide {
+        // Safety: start-up, before GPUI exists; Cadenza has started no threads of its own yet.
+        unsafe { std::env::set_var("VK_LOADER_DRIVERS_DISABLE", HIDE_DISCRETE_DRIVER) };
+    }
+    let mut adapters = enumerate();
+    if hide && adapters.iter().all(|a| a.device_type == DeviceType::Cpu) {
+        // Safety: as above.
+        unsafe { std::env::remove_var("VK_LOADER_DRIVERS_DISABLE") };
+        adapters = enumerate();
+    }
     for a in &adapters {
         eprintln!(
             "cadenza: adapter found: {} ({:?}, {:?})",

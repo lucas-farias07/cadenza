@@ -215,6 +215,16 @@ impl Shell {
                 "settings.ligatures",
                 on_off("lig", s.ligatures, |s, v| s.ligatures = v, cx),
             ))
+            .child(line(
+                "settings.prefer_igpu",
+                on_off(
+                    "igpu",
+                    s.prefer_integrated_gpu,
+                    |s, v| s.prefer_integrated_gpu = v,
+                    cx,
+                ),
+            ))
+            .child(hint("settings.restart"))
             .child(line("settings.editor_font", field("editor_font")))
             .child(line("settings.ui_font", field("ui_font")))
             .child(hint("settings.enter_to_apply"))
