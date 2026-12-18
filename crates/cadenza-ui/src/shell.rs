@@ -8,7 +8,7 @@ use cadenza_core::explorer::{Explorer, Kind, Row};
 use cadenza_core::i18n::t;
 use cadenza_core::services::{SettingsStore, SolutionService};
 use cadenza_core::settings::FileSettings;
-use cadenza_core::solution::{Dotnet, SolutionError};
+use cadenza_core::solution::{Dotnet, Solution, SolutionError};
 use cadenza_core::sys::StdProcess;
 use cadenza_core::sys::{StdFs, settings_path};
 use gpui::{
@@ -22,11 +22,12 @@ use crate::settings_page::SettingsPage;
 use crate::tabs::Tabs;
 use crate::theme::{self, DARK, LIGHT, Palette};
 
-// Dummy data until the model exists (milestone 1+): not translated, see docs/architecture.md.
-const DUMMY_DIAGNOSTIC: &str = "CS0219: 'retries' is assigned but its value is never used";
-const DUMMY_DIAGNOSTIC_AT: &str = "OrderService.cs:10";
-const DUMMY_COUNTS: [&str; 2] = ["0", "1"];
-const DUMMY_STATUS: [&str; 2] = ["C# 14", ".NET 10"];
+/// The .NET SDK `dotnet` reports, found in the background at start-up.
+enum Sdk {
+    Checking,
+    Version(String),
+    Missing,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum BottomTab {
@@ -53,6 +54,8 @@ pub struct Shell {
     selected: Option<PathBuf>,
     /// Loading or error text for the status bar.
     solution_note: Option<String>,
+    solution: Option<Solution>,
+    sdk: Sdk,
     /// `--debug`: start-up time and frame-time readout. Off by default; no timers, it only
     /// updates when something else makes the window redraw.
     debug: Option<Debug>,
@@ -82,6 +85,8 @@ impl Shell {
             rows: Vec::new(),
             selected: None,
             solution_note: None,
+            solution: None,
+            sdk: Sdk::Checking,
             settings,
             settings_error,
             settings_page: None,
@@ -97,10 +102,29 @@ impl Shell {
             }),
         };
         this.apply_settings(None, cx);
+        this.find_sdk(cx);
         if let Some(path) = solution {
             this.load_solution(path, cx);
         }
         this
+    }
+
+    /// Asks `dotnet --version` on a background thread; no SDK is a plain message, not an error.
+    fn find_sdk(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async { Dotnet::new(StdProcess).sdk_version() })
+                .await;
+            this.update(cx, |this, cx| {
+                this.sdk = match result {
+                    Ok(v) => Sdk::Version(v),
+                    Err(_) => Sdk::Missing,
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Reads the solution on a background thread; the window stays responsive meanwhile.
@@ -114,6 +138,7 @@ impl Shell {
                 match result {
                     Ok(solution) => {
                         let explorer = Explorer::new(&solution);
+                        this.solution = Some(solution);
                         this.rows = explorer.rows();
                         this.explorer = Some(explorer);
                         this.solution_note = None;
@@ -432,24 +457,15 @@ impl Render for Shell {
                     cx.notify();
                 })),
             );
-        let bottom_body: AnyElement = if self.bottom == BottomTab::Errors {
-            row(p)
-                .border_b_0()
-                .child(icon("triangle-alert", p.warning))
-                .child(DUMMY_DIAGNOSTIC)
-                .child(
-                    div()
-                        .ml_auto()
-                        .text_color(color(p.text_muted))
-                        .child(DUMMY_DIAGNOSTIC_AT),
-                )
-                .into_any_element()
-        } else {
-            div()
-                .p(px(theme::PAD_X))
-                .child(t("output.build_started").to_string())
-                .into_any_element()
-        };
+        let bottom_body: AnyElement = div()
+            .p(px(theme::PAD_X))
+            .text_color(color(p.text_muted))
+            .child(if self.bottom == BottomTab::Errors {
+                t("problems.none").to_string()
+            } else {
+                String::new()
+            })
+            .into_any_element();
         let bottom = div()
             .flex()
             .flex_col()
@@ -474,21 +490,21 @@ impl Render for Shell {
             .children(self.note.clone())
             .children(self.tabs.error.clone())
             .children(self.settings_error.clone())
-            .children(
-                self.explorer
-                    .is_some()
-                    .then(|| self.solution_note.clone())
-                    .flatten(),
-            )
+            .children(self.solution_note.clone())
             .children(self.software.then(|| t("gpu.software.warning").to_string()))
             .child(div().flex_1())
             .children(self.debug.as_ref().map(|d| format!("{:.1} ms", d.frame_ms)))
             .child(icon("circle-x", p.status_text))
-            .child(DUMMY_COUNTS[0])
+            // Counts stay 0 until builds report problems (milestone 2).
+            .child("0")
             .child(icon("triangle-alert", p.status_text))
-            .child(DUMMY_COUNTS[1])
-            .child(DUMMY_STATUS[0])
-            .child(DUMMY_STATUS[1]);
+            .child("0")
+            .children(self.language_label())
+            .child(match &self.sdk {
+                Sdk::Checking => String::new(),
+                Sdk::Version(v) => format!(".NET {v}"),
+                Sdk::Missing => t("status.no_sdk").to_string(),
+            });
 
         div()
             .key_context("Shell")
@@ -559,5 +575,19 @@ impl Render for Shell {
             )
             .child(bottom)
             .child(status)
+    }
+}
+
+impl Shell {
+    /// "C# 14" for the file in the active tab, from the project that contains it.
+    fn language_label(&self) -> Option<String> {
+        let file = self.tabs.active_path()?;
+        let project = self
+            .solution
+            .as_ref()?
+            .projects
+            .iter()
+            .find(|p| p.files.iter().any(|f| f == file))?;
+        project.csharp_label(file)
     }
 }

@@ -17,6 +17,8 @@ pub struct Project {
     pub path: PathBuf,
     /// One entry, or several for a multi-targeting project (`net8.0`, `net10.0`).
     pub target_frameworks: Vec<String>,
+    /// The project's `LangVersion`, only if it sets one.
+    pub lang_version: Option<String>,
     /// Absolute paths of source and other project files (sorted).
     pub files: Vec<PathBuf>,
 }
@@ -72,6 +74,65 @@ impl<R: ProcessRunner> Dotnet<R> {
     }
 }
 
+impl<R: ProcessRunner> Dotnet<R> {
+    /// The SDK `dotnet` would use here (`dotnet --version`).
+    pub fn sdk_version(&self) -> Result<String, SolutionError> {
+        Ok(self
+            .dotnet(&["--version"], Path::new("."))?
+            .trim()
+            .to_string())
+    }
+}
+
+impl Project {
+    /// "C# 14" for a C# file: the project's own `LangVersion`, else the default for its newest
+    /// target framework. None for other files, or a framework newer than this table knows.
+    pub fn csharp_label(&self, file: &Path) -> Option<String> {
+        if file.extension()? != "cs" {
+            return None;
+        }
+        if let Some(v) = &self.lang_version
+            && v != "default"
+        {
+            // The SDK itself sets LangVersion (e.g. "14.0"); show it without a trailing ".0".
+            return Some(format!("C# {}", v.strip_suffix(".0").unwrap_or(v)));
+        }
+        let newest = self
+            .target_frameworks
+            .iter()
+            .filter_map(|t| default_csharp(t))
+            .max()?;
+        Some(format!(
+            "C# {}{}",
+            newest / 10,
+            if newest % 10 == 0 {
+                String::new()
+            } else {
+                format!(".{}", newest % 10)
+            }
+        ))
+    }
+}
+
+/// Default C# version times ten (so 7.3 is 73), from Microsoft's documented defaults.
+fn default_csharp(tfm: &str) -> Option<u32> {
+    let tfm = tfm.split('-').next()?; // drop "-windows" and similar
+    if let Some(v) = tfm.strip_prefix("netcoreapp") {
+        return Some(if v.starts_with('3') { 80 } else { 73 });
+    }
+    if let Some(v) = tfm.strip_prefix("netstandard") {
+        return Some(if v == "2.1" { 80 } else { 73 });
+    }
+    let v = tfm.strip_prefix("net")?;
+    if !v.contains('.') {
+        return Some(73); // .NET Framework: net48, net472, ...
+    }
+    match v.split('.').next()?.parse::<u32>().ok()? {
+        m @ 5..=10 => Some((m + 4) * 10),
+        _ => None,
+    }
+}
+
 fn first_lines(s: &str) -> String {
     s.lines()
         .filter(|l| !l.trim().is_empty())
@@ -93,6 +154,8 @@ struct Props {
     target_framework: String,
     #[serde(rename = "TargetFrameworks", default)]
     target_frameworks: String,
+    #[serde(rename = "LangVersion", default)]
+    lang_version: String,
 }
 #[derive(Deserialize, Default)]
 struct Items {
@@ -131,6 +194,7 @@ fn parse_project(path: &Path, json: &str) -> Result<Project, SolutionError> {
             .filter(|s| !s.is_empty())
             .map(String::from)
             .collect(),
+        lang_version: Some(eval.properties.lang_version).filter(|v| !v.is_empty()),
         files: files.into_iter().collect(),
     })
 }
@@ -155,7 +219,7 @@ impl<R: ProcessRunner> SolutionService for Dotnet<R> {
                     &[
                         "msbuild",
                         &path.to_string_lossy(),
-                        "-getProperty:TargetFramework,TargetFrameworks",
+                        "-getProperty:TargetFramework,TargetFrameworks,LangVersion",
                         "-getItem:Compile,None,Content,EmbeddedResource",
                     ],
                     dir,
@@ -225,6 +289,38 @@ mod tests {
     #[test]
     fn solution_fixtures_slnx() {
         check_fixture("Shop.slnx");
+    }
+
+    #[test]
+    fn solution_csharp_label_from_framework_or_langversion() {
+        let p = |tfms: &[&str], lv: Option<&str>| Project {
+            name: "P".into(),
+            path: "/p.csproj".into(),
+            target_frameworks: tfms.iter().map(|s| s.to_string()).collect(),
+            lang_version: lv.map(String::from),
+            files: vec![],
+        };
+        let cs = Path::new("/a.cs");
+        assert_eq!(
+            p(&["net10.0"], None).csharp_label(cs).as_deref(),
+            Some("C# 14")
+        );
+        assert_eq!(
+            p(&["net8.0", "net9.0-windows"], None)
+                .csharp_label(cs)
+                .as_deref(),
+            Some("C# 13")
+        );
+        assert_eq!(
+            p(&["netstandard2.0"], None).csharp_label(cs).as_deref(),
+            Some("C# 7.3")
+        );
+        assert_eq!(
+            p(&["net10.0"], Some("12")).csharp_label(cs).as_deref(),
+            Some("C# 12")
+        );
+        assert_eq!(p(&["net99.0"], None).csharp_label(cs), None);
+        assert_eq!(p(&["net10.0"], None).csharp_label(Path::new("/a.fs")), None);
     }
 
     #[test]

@@ -53,7 +53,6 @@ const EN: &[(&str, &str)] = &[
     ("tab.git", "Git"),
     ("tab.errors", "Errors"),
     ("tab.output", "Output"),
-    ("output.build_started", "Build started..."),
     ("solution.loading", "Loading solution..."),
     (
         "solution.dotnet_missing",
@@ -101,6 +100,8 @@ const EN: &[(&str, &str)] = &[
     ("cmd.settings", "Settings"),
     ("cmd.about", "About"),
     ("status.not_yet", "Not available yet."),
+    ("status.no_sdk", "No .NET SDK found"),
+    ("problems.none", "No problems."),
     (
         "open.picker_failed",
         "The file picker could not open (is a file-chooser portal running?). Start with: cadenza <file.sln|file.slnx>. Details:",
@@ -157,7 +158,6 @@ const PT_BR: &[(&str, &str)] = &[
     ("tab.git", "Git"),
     ("tab.errors", "Erros"),
     ("tab.output", "Saída"),
-    ("output.build_started", "Compilação iniciada..."),
     ("solution.loading", "Carregando solução..."),
     (
         "solution.dotnet_missing",
@@ -205,6 +205,8 @@ const PT_BR: &[(&str, &str)] = &[
     ("cmd.settings", "Configurações"),
     ("cmd.about", "Sobre"),
     ("status.not_yet", "Ainda não disponível."),
+    ("status.no_sdk", "SDK do .NET não encontrado"),
+    ("problems.none", "Nenhum problema."),
     (
         "open.picker_failed",
         "O seletor de arquivos não abriu (há um portal de seleção de arquivos em execução?). Inicie com: cadenza <arquivo.sln|arquivo.slnx>. Detalhes:",

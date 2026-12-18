@@ -180,6 +180,7 @@ mod tests {
                 name: "Api".into(),
                 path: "/r/Api/Api.csproj".into(),
                 target_frameworks: vec!["net10.0".into()],
+                lang_version: None,
                 files: vec![
                     f("Program.cs"),
                     f("Services/Order.cs"),

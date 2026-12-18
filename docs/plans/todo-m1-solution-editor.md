@@ -18,8 +18,8 @@ none - ordinary code.
 4. Explorer: virtualized tree (solution > project > folders > files), selection, expand state, open on click. Files tab only; Git tab arrives in M5.
 5. Editor tabs: open, switch, close, dirty marker, save (Ctrl+S), save all, close-confirm inline (no popup windows). Highlighting from M0 spike wired to documents.
 6. Settings: `SettingsStore` reads/writes one TOML file, nothing hidden elsewhere; settings page with animations (off), language servers per language, low-resource mode, ligatures, editor/UI font, theme, language (en/pt-BR), menu visibility. Applies immediately; remembered.
-7. [NOW] Menu bar: File Edit View Build Debug Tools Help, hideable via toolbar toggle, Alt shows temporarily; keyboard shortcuts for every toolbar action; theme toggle works light/dark.
-8. Status bar: state, counts (0 for now), language version of the active file, .NET version from `dotnet --version`; plain message when no SDK.
+7. Menu bar: File Edit View Build Debug Tools Help, hideable via toolbar toggle, Alt shows temporarily; keyboard shortcuts for every toolbar action; theme toggle works light/dark.
+8. [NOW] Status bar: state, counts (0 for now), language version of the active file, .NET version from `dotnet --version`; plain message when no SDK.
 9. Milestone close: fmt, clippy, test, deny, perf vs targets and vs competitors on one solution, commit, hand-verify list, STOP.
 
 ## Verify

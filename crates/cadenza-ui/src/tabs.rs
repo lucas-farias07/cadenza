@@ -45,6 +45,11 @@ impl Default for Tabs {
 }
 
 impl Tabs {
+    /// The file in the active tab.
+    pub fn active_path(&self) -> Option<&Path> {
+        self.active.and_then(|id| self.docs.path(id))
+    }
+
     fn name(&self, id: DocId) -> String {
         self.docs
             .path(id)
