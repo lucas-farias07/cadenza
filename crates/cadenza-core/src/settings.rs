@@ -120,7 +120,18 @@ impl<F: FileSystem> SettingsStore for FileSettings<F> {
         if let Some(dir) = self.path.parent() {
             self.fs.create_dir_all(dir)?;
         }
-        let text = toml::to_string_pretty(&new).map_err(io::Error::other)?;
+        // Keep keys this version does not know (a newer Cadenza, or the user's own): start from
+        // the file's table and overwrite only ours. Comments are not kept.
+        let mut table = self
+            .fs
+            .read_to_string(&self.path)
+            .ok()
+            .and_then(|t| t.parse::<toml::Table>().ok())
+            .unwrap_or_default();
+        if let toml::Value::Table(ours) = toml::Value::try_from(&new).map_err(io::Error::other)? {
+            table.extend(ours);
+        }
+        let text = toml::to_string_pretty(&table).map_err(io::Error::other)?;
         // The new values apply even if the disk write fails; the caller shows the error.
         self.current = new;
         self.fs.write_atomic(&self.path, &text)
@@ -213,5 +224,19 @@ mod tests {
         s.set(Settings::default()).unwrap();
         assert!(path.exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn settings_save_keeps_unknown_keys() {
+        let fs = FakeFs::default();
+        fs.0.borrow_mut()
+            .insert(PATH.into(), "future_key = 7\ntheme = \"light\"\n".into());
+        let mut s = FileSettings::load(fs.clone(), PATH.into());
+        let mut new = s.get().clone();
+        new.menu_visible = false;
+        s.set(new).unwrap();
+        let text = fs.0.borrow()[Path::new(PATH)].clone();
+        assert!(text.contains("future_key = 7"), "{text}");
+        assert!(text.contains("menu_visible = false"));
     }
 }

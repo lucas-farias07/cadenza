@@ -54,7 +54,12 @@ impl Explorer {
                 children: Vec::new(),
             };
             for f in &p.files {
-                let rel = f.strip_prefix(dir).unwrap_or(f);
+                // A file outside the project folder (a linked file) sits directly under the project.
+                let rel = f
+                    .strip_prefix(dir)
+                    .ok()
+                    .or_else(|| f.file_name().map(Path::new))
+                    .unwrap_or(f);
                 insert(&mut node, dir, rel, f);
             }
             sort(&mut node);
@@ -159,10 +164,17 @@ fn insert(parent: &mut Node, dir: &Path, rel: &Path, full: &Path) {
 
 /// Folders first, then files, each alphabetical (case-insensitive).
 fn sort(n: &mut Node) {
-    let mut by_name: BTreeMap<(bool, String), Node> = BTreeMap::new();
+    let mut by_name: BTreeMap<(bool, String, String), Node> = BTreeMap::new();
     for mut c in std::mem::take(&mut n.children) {
         sort(&mut c);
-        by_name.insert((c.kind != Kind::Folder, c.name.to_lowercase()), c);
+        by_name.insert(
+            (
+                c.kind != Kind::Folder,
+                c.name.to_lowercase(),
+                c.name.clone(),
+            ),
+            c,
+        );
     }
     n.children = by_name.into_values().collect();
 }
@@ -229,5 +241,19 @@ mod tests {
         );
         e.toggle(Path::new("/r/Api/Services"));
         assert_eq!(e.rows().len(), 5);
+    }
+
+    #[test]
+    fn explorer_keeps_names_that_differ_only_by_case_and_linked_files() {
+        let mut sol = solution();
+        sol.projects[0].files = vec![
+            "/r/Api/A.cs".into(),
+            "/r/Api/a.cs".into(),
+            "/elsewhere/Linked.cs".into(),
+        ];
+        let mut e = Explorer::new(&sol);
+        e.toggle(Path::new("/r/Api/Api.csproj"));
+        let n: Vec<_> = names(&e).into_iter().map(|(_, n)| n).collect();
+        assert_eq!(n, ["Shop.slnx", "Api", "A.cs", "a.cs", "Linked.cs", "Bad"]);
     }
 }

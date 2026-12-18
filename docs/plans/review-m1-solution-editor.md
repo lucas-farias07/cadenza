@@ -25,5 +25,6 @@ none - ordinary code.
 ## Verify
 - `.claude/tools/mise-run test`: document save/atomic, solution listing, settings round-trip pass
 - `.claude/tools/mise-run lint`: clean
-- `nix-shell project.nix --run "cargo test -p cadenza-core settings_roundtrip document_store solution_fixtures"`: named tests pass
+- `nix-shell project.nix --run "cargo test -p cadenza-core -- settings_roundtrip document_store solution_fixtures"`: named tests pass
+  - update: cargo accepts one filter before `--` only; the filters go after `--`.
 - `nix-shell project.nix --run "sh scripts/measure.sh"`: startup, idle CPU, RSS within targets

@@ -37,6 +37,8 @@ enum BottomTab {
 
 pub struct Shell {
     pub(crate) tabs: Tabs,
+    /// Keeps keyboard shortcuts working when no editor has the focus.
+    pub(crate) focus: gpui::FocusHandle,
     pub(crate) settings: FileSettings<StdFs>,
     /// Why settings could not be read or saved, for the status bar.
     pub(crate) settings_error: Option<String>,
@@ -55,6 +57,7 @@ pub struct Shell {
     /// Loading or error text for the status bar.
     solution_note: Option<String>,
     solution: Option<Solution>,
+    load_id: u64,
     sdk: Sdk,
     /// `--debug`: start-up time and frame-time readout. Off by default; no timers, it only
     /// updates when something else makes the window redraw.
@@ -81,11 +84,13 @@ impl Shell {
             .map(|p| format!("{} {p}", t("settings.ignored")));
         let mut this = Self {
             tabs: Tabs::default(),
+            focus: cx.focus_handle(),
             explorer: None,
             rows: Vec::new(),
             selected: None,
             solution_note: None,
             solution: None,
+            load_id: 0,
             sdk: Sdk::Checking,
             settings,
             settings_error,
@@ -129,12 +134,18 @@ impl Shell {
 
     /// Reads the solution on a background thread; the window stays responsive meanwhile.
     pub(crate) fn load_solution(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.load_id += 1;
+        let load_id = self.load_id;
         self.solution_note = Some(t("solution.loading").to_string());
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { Dotnet::new(StdProcess).load(&path) })
                 .await;
             this.update(cx, |this, cx| {
+                // A newer load was started meanwhile; this result is stale.
+                if this.load_id != load_id {
+                    return;
+                }
                 match result {
                     Ok(solution) => {
                         let explorer = Explorer::new(&solution);
@@ -508,10 +519,23 @@ impl Render for Shell {
 
         div()
             .key_context("Shell")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if ev.keystroke.key == "escape" && (this.menu_peek || this.open_menu.is_some()) {
+                    this.menu_peek = false;
+                    this.open_menu = None;
+                    cx.notify();
+                }
+            }))
             .on_modifiers_changed(
                 cx.listener(|this, ev: &gpui::ModifiersChangedEvent, _, cx| {
                     // Alt alone shows a hidden menu bar for a moment.
-                    if ev.modifiers.alt && !this.settings.get().menu_visible && !this.menu_peek {
+                    // Alt alone, not Alt+Tab or Alt+another modifier.
+                    let alt_only = ev.modifiers.alt
+                        && !ev.modifiers.control
+                        && !ev.modifiers.shift
+                        && !ev.modifiers.platform;
+                    if alt_only && !this.settings.get().menu_visible && !this.menu_peek {
                         this.menu_peek = true;
                         cx.notify();
                     }

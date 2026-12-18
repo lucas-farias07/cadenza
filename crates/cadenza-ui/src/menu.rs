@@ -64,7 +64,7 @@ const MENUS: &[(&str, &[Item])] = &[
         "menu.edit",
         &[
             item("cmd.undo", "Ctrl+Z", Cmd::Undo),
-            item("cmd.redo", "Ctrl+Shift+Z", Cmd::Redo),
+            item("cmd.redo", "Ctrl+Y", Cmd::Redo),
             item("cmd.cut", "Ctrl+X", Cmd::Cut),
             item("cmd.copy", "Ctrl+C", Cmd::Copy),
             item("cmd.paste", "Ctrl+V", Cmd::Paste),
@@ -113,7 +113,11 @@ impl Shell {
             Cmd::Save => self.save_active(cx),
             Cmd::SaveAll => self.save_all(cx),
             Cmd::CloseTab => self.request_close_active(window, cx),
-            Cmd::Quit => cx.quit(),
+            Cmd::Quit => {
+                if self.allow_close(cx) {
+                    cx.quit()
+                }
+            }
             Cmd::Undo => editor_action(window, cx, Box::new(input::Undo)),
             Cmd::Redo => editor_action(window, cx, Box::new(input::Redo)),
             Cmd::Cut => editor_action(window, cx, Box::new(input::Cut)),
@@ -186,11 +190,8 @@ impl Shell {
                 .cursor_pointer()
                 .child(t(title).to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_menu = if this.open_menu == Some(i) {
-                        None
-                    } else {
-                        Some(i)
-                    };
+                    // A click outside the dropdown already closed it; this one opens it again.
+                    this.open_menu = Some(i);
                     cx.notify();
                 }));
             if open {

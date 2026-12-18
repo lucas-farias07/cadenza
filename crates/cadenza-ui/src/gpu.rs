@@ -82,7 +82,12 @@ pub fn check(allow_software: bool, prefer_igpu: bool) -> Check {
         unsafe { std::env::set_var("VK_LOADER_DRIVERS_DISABLE", HIDE_DISCRETE_DRIVER) };
     }
     let mut adapters = enumerate();
-    if hide && adapters.iter().all(|a| a.device_type == DeviceType::Cpu) {
+    // Only Vulkan counts here: GPUI needs a Vulkan GPU, and EGL can still list NVIDIA.
+    if hide
+        && adapters
+            .iter()
+            .all(|a| a.backend != Backend::Vulkan || a.device_type == DeviceType::Cpu)
+    {
         // Safety: as above.
         unsafe { std::env::remove_var("VK_LOADER_DRIVERS_DISABLE") };
         adapters = enumerate();

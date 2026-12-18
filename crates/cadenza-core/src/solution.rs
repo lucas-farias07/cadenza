@@ -169,6 +169,8 @@ struct Item {
 }
 
 fn parse_project(path: &Path, json: &str) -> Result<Project, SolutionError> {
+    // Anything printed before the JSON (a banner, a warning) is skipped.
+    let json = json.find('{').map_or(json, |i| &json[i..]);
     let eval: Eval = serde_json::from_str(json)
         .map_err(|e| SolutionError::Dotnet(format!("unreadable msbuild output: {e}")))?;
     let list = if eval.properties.target_frameworks.is_empty() {
@@ -201,7 +203,16 @@ fn parse_project(path: &Path, json: &str) -> Result<Project, SolutionError> {
 
 impl<R: ProcessRunner> SolutionService for Dotnet<R> {
     fn load(&self, solution: &Path) -> Result<Solution, SolutionError> {
-        let dir = solution.parent().unwrap_or(Path::new("."));
+        let dir = match solution.parent() {
+            Some(d) if !d.as_os_str().is_empty() => d,
+            _ => Path::new("."),
+        };
+        if !solution.is_file() {
+            return Err(SolutionError::Io(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{} does not exist", solution.display()),
+            )));
+        }
         let file = solution.to_string_lossy();
         // Output: two header lines, then one project path per line, relative to the solution.
         let listed = self.dotnet(&["sln", &file, "list"], dir)?;
@@ -265,6 +276,10 @@ mod tests {
     }
 
     fn check_fixture(name: &str) {
+        if Dotnet::new(StdProcess).sdk_version().is_err() {
+            eprintln!("skipped: no dotnet SDK on PATH");
+            return;
+        }
         let s = Dotnet::new(StdProcess)
             .load(&fixtures().join(name))
             .unwrap();
@@ -327,8 +342,17 @@ mod tests {
     fn solution_dotnet_missing_is_named() {
         let d = Dotnet::new(Fake(Box::new(|_| Err(io::ErrorKind::NotFound.into()))));
         assert!(matches!(
-            d.load(Path::new("/x/a.sln")),
+            d.load(&fixtures().join("Shop.slnx")),
             Err(SolutionError::DotnetMissing)
+        ));
+    }
+
+    #[test]
+    fn solution_missing_file_is_not_reported_as_missing_sdk() {
+        let d = Dotnet::new(Fake(Box::new(|_| out(0, "", ""))));
+        assert!(matches!(
+            d.load(Path::new("/x/a.sln")),
+            Err(SolutionError::Io(_))
         ));
     }
 
@@ -351,7 +375,7 @@ mod tests {
                 )
             }
         })));
-        let s = d.load(Path::new("/x/a.sln")).unwrap();
+        let s = d.load(&fixtures().join("Shop.slnx")).unwrap();
         assert_eq!(s.projects.len(), 1);
         assert_eq!(s.failed.len(), 1);
         assert!(s.failed[0].1.contains("NETSDK1045"));

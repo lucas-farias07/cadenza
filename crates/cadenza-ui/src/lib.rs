@@ -55,6 +55,9 @@ pub fn run(modules: Vec<Box<dyn Module>>) {
             fonts::register(cx);
             gpui_component::init(cx);
             gpui_component::Theme::global_mut(cx).mono_font_family = fonts::CODE_FAMILY.into();
+            // A blinking caret would redraw twice a second forever; keep it steady so idle is free.
+            gpui_component::Theme::global_mut(cx).cursor_blink =
+                gpui_component::input::CursorBlink::steady();
             actions::bind(cx);
             let bounds = Bounds::centered(
                 None,
@@ -81,6 +84,13 @@ pub fn run(modules: Vec<Box<dyn Module>>) {
                     }
                     let shell = cx.new(|cx| {
                         shell::Shell::new(software, debug.then_some(started), solution.clone(), cx)
+                    });
+                    let handle = shell.read(cx).focus.clone();
+                    window.focus(&handle, cx);
+                    // Closing the window with unsaved files asks first (inline, no popup).
+                    let closing = shell.clone();
+                    window.on_window_should_close(cx, move |_, cx| {
+                        closing.update(cx, |s, cx| s.allow_close(cx))
                     });
                     cx.new(|cx| gpui_component::Root::new(shell, window, cx))
                 },

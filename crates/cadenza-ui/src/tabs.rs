@@ -28,6 +28,8 @@ pub struct Tabs {
     active: Option<DocId>,
     /// A dirty tab the user asked to close; the confirmation bar is showing for it.
     confirm: Option<DocId>,
+    /// Quit was asked while files have unsaved changes; the quit confirmation bar is showing.
+    quit_confirm: bool,
     /// Last open or save failure, for the status bar.
     pub error: Option<String>,
 }
@@ -39,12 +41,20 @@ impl Default for Tabs {
             open: Vec::new(),
             active: None,
             confirm: None,
+            quit_confirm: false,
             error: None,
         }
     }
 }
 
 impl Tabs {
+    fn any_dirty(&self) -> bool {
+        self.docs
+            .open_ids()
+            .into_iter()
+            .any(|id| self.docs.is_dirty(id))
+    }
+
     /// The file in the active tab.
     pub fn active_path(&self) -> Option<&Path> {
         self.active.and_then(|id| self.docs.path(id))
@@ -139,6 +149,18 @@ impl Shell {
         cx.notify();
     }
 
+    /// Quit (menu, Ctrl+Q or window close): at once if nothing is unsaved, else ask first.
+    /// Returns whether the app may close now.
+    pub fn allow_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.tabs.any_dirty() {
+            self.tabs.quit_confirm = true;
+            cx.notify();
+            false
+        } else {
+            true
+        }
+    }
+
     /// Closes at once if clean; otherwise shows the inline confirmation.
     pub fn request_close(&mut self, id: DocId, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.docs.is_dirty(id) {
@@ -170,7 +192,10 @@ impl Shell {
             });
             match next.map(|o| o.id) {
                 Some(n) => self.activate(n, window, cx),
-                None => self.tabs.active = None,
+                None => {
+                    self.tabs.active = None;
+                    window.focus(&self.focus, cx);
+                }
             }
         }
         cx.notify();
@@ -240,6 +265,31 @@ impl Shell {
                         },
                     )))
             });
+        let quit_bar = self.tabs.quit_confirm.then(|| {
+            let button = |key: &'static str, label: &'static str| {
+                div().id(key).cursor_pointer().child(t(label).to_string())
+            };
+            row(p)
+                .child(t("quit.confirm").to_string())
+                .child(
+                    button("quit-save", "quit.save").on_click(cx.listener(|this, _, _, cx| {
+                        this.save_all(cx);
+                        if !this.tabs.any_dirty() {
+                            cx.quit();
+                        }
+                    })),
+                )
+                .child(
+                    button("quit-discard", "quit.discard")
+                        .on_click(cx.listener(|_, _, _, cx| cx.quit())),
+                )
+                .child(button("quit-cancel", "tab.cancel").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.tabs.quit_confirm = false;
+                        cx.notify();
+                    },
+                )))
+        });
         let body = match self
             .tabs
             .active
@@ -268,6 +318,7 @@ impl Shell {
             .overflow_hidden()
             .bg(color(p.pane))
             .child(strip)
+            .children(quit_bar)
             .children(confirm)
             .child(body)
     }
