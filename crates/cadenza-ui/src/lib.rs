@@ -22,6 +22,11 @@ pub fn run(modules: Vec<Box<dyn Module>>) {
     let started = std::time::Instant::now();
     let debug = std::env::args().any(|a| a == "--debug");
     gpu::install_startup_panic_hook();
+    // The first argument that is not a flag is the solution to open.
+    let solution = std::env::args()
+        .skip(1)
+        .find(|a| !a.starts_with("--"))
+        .map(|a| std::fs::canonicalize(&a).unwrap_or_else(|_| a.into()));
     let flag = |name: &str| std::env::args().any(|a| a == name);
     let software = match gpu::check(flag(gpu::SOFTWARE_FLAG), flag(gpu::PREFER_IGPU_FLAG)) {
         gpu::Check::Run { software } => software,
@@ -58,7 +63,9 @@ pub fn run(modules: Vec<Box<dyn Module>>) {
                         ),
                         None => eprintln!("cadenza: adapter in use: unknown"),
                     }
-                    cx.new(|_| shell::Shell::new(software, debug.then_some(started)))
+                    cx.new(|cx| {
+                        shell::Shell::new(software, debug.then_some(started), solution.clone(), cx)
+                    })
                 },
             );
             cx.spawn(async move |_| {

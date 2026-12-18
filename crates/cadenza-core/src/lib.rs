@@ -4,6 +4,7 @@
 pub const PRODUCT_NAME: &str = "Cadenza";
 
 pub mod document;
+pub mod explorer;
 pub mod gate;
 pub mod i18n;
 pub mod io;

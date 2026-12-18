@@ -2,53 +2,19 @@
 
 use std::ops::Range;
 
+use std::path::PathBuf;
+
+use cadenza_core::explorer::{Explorer, Kind, Row};
 use cadenza_core::i18n::t;
+use cadenza_core::services::SolutionService;
+use cadenza_core::solution::{Dotnet, SolutionError};
+use cadenza_core::sys::StdProcess;
 use gpui::{
     AnyElement, Context, ElementId, Hsla, IntoElement, Render, SharedString, Window, div,
     prelude::*, px, rgb, svg, uniform_list,
 };
 
 use crate::theme::{self, DARK, LIGHT, Palette};
-
-struct TreeRow {
-    depth: usize,
-    icon: &'static str,
-    name: &'static str,
-}
-
-const TREE: &[TreeRow] = &[
-    TreeRow {
-        depth: 0,
-        icon: "files",
-        name: "Shop.slnx",
-    },
-    TreeRow {
-        depth: 1,
-        icon: "chevron-down",
-        name: "Shop.Api",
-    },
-    TreeRow {
-        depth: 2,
-        icon: "folder",
-        name: "Services",
-    },
-    TreeRow {
-        depth: 3,
-        icon: "file-code",
-        name: "OrderService.cs",
-    },
-    TreeRow {
-        depth: 2,
-        icon: "file-code",
-        name: "Program.cs",
-    },
-    TreeRow {
-        depth: 1,
-        icon: "chevron-right",
-        name: "Shop.Tests",
-    },
-];
-const SELECTED_ROW: usize = 3;
 
 // Dummy data until the model exists (milestone 1+): not translated, see docs/architecture.md.
 const DUMMY_TABS: [&str; 2] = ["OrderService.cs", "Program.cs"];
@@ -77,6 +43,12 @@ pub struct Shell {
     menu_visible: bool,
     bottom: BottomTab,
     software: bool,
+    /// What the explorer shows: nothing, a message (loading or an error), or the tree.
+    explorer: Option<Explorer>,
+    rows: Vec<Row>,
+    selected: Option<PathBuf>,
+    /// Loading or error text for the status bar.
+    solution_note: Option<String>,
     /// `--debug`: start-up time and frame-time readout. Off by default; no timers, it only
     /// updates when something else makes the window redraw.
     debug: Option<Debug>,
@@ -89,8 +61,17 @@ struct Debug {
 }
 
 impl Shell {
-    pub fn new(software: bool, debug: Option<std::time::Instant>) -> Self {
-        Self {
+    pub fn new(
+        software: bool,
+        debug: Option<std::time::Instant>,
+        solution: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self {
+            explorer: None,
+            rows: Vec::new(),
+            selected: None,
+            solution_note: None,
             dark: true,
             menu_visible: true,
             bottom: BottomTab::Errors,
@@ -100,7 +81,57 @@ impl Shell {
                 last_frame: None,
                 frame_ms: 0.0,
             }),
+        };
+        if let Some(path) = solution {
+            this.load_solution(path, cx);
         }
+        this
+    }
+
+    /// Reads the solution on a background thread; the window stays responsive meanwhile.
+    fn load_solution(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.solution_note = Some(t("solution.loading").to_string());
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { Dotnet::new(StdProcess).load(&path) })
+                .await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(solution) => {
+                        let explorer = Explorer::new(&solution);
+                        this.rows = explorer.rows();
+                        this.explorer = Some(explorer);
+                        this.solution_note = None;
+                    }
+                    Err(SolutionError::DotnetMissing) => {
+                        this.solution_note = Some(t("solution.dotnet_missing").to_string());
+                    }
+                    Err(SolutionError::Dotnet(msg)) => {
+                        this.solution_note = Some(format!("{} {msg}", t("solution.failed")));
+                    }
+                    Err(SolutionError::Io(e)) => {
+                        this.solution_note = Some(format!("{} {e}", t("solution.failed")));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn click_row(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.get(i).cloned() else {
+            return;
+        };
+        self.selected = Some(row.path.clone());
+        if row.kind != Kind::File
+            && let Some(e) = &mut self.explorer
+        {
+            e.toggle(&row.path);
+            self.rows = e.rows();
+        }
+        cx.notify();
     }
 
     fn palette(&self) -> &'static Palette {
@@ -236,12 +267,18 @@ impl Render for Shell {
 
         let tree = uniform_list(
             "tree",
-            TREE.len(),
-            cx.processor(move |this, range: Range<usize>, _, _| {
+            self.rows.len(),
+            cx.processor(move |this, range: Range<usize>, _, cx| {
                 let p = this.palette();
                 range
                     .map(|i| {
-                        let r = &TREE[i];
+                        let r = &this.rows[i];
+                        let icon_name = match (r.kind, r.expanded) {
+                            (Kind::File, _) => "file-code",
+                            (Kind::BrokenProject, _) => "triangle-alert",
+                            (_, true) => "chevron-down",
+                            (_, false) => "chevron-right",
+                        };
                         let mut d = div()
                             .id(("tree-row", i))
                             .flex()
@@ -249,9 +286,11 @@ impl Render for Shell {
                             .items_center()
                             .gap(px(theme::GAP_TIGHT))
                             .pl(px(r.depth as f32 * theme::TREE_INDENT))
-                            .child(icon(r.icon, p.text_muted))
-                            .child(r.name);
-                        if i == SELECTED_ROW {
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| this.click_row(i, cx)))
+                            .child(icon(icon_name, p.text_muted))
+                            .child(r.name.clone());
+                        if this.selected.as_ref() == Some(&r.path) {
                             d = d.bg(color(p.selection));
                         }
                         d
@@ -260,6 +299,15 @@ impl Render for Shell {
             }),
         )
         .flex_1();
+        let tree_empty = self.explorer.is_none().then(|| {
+            div()
+                .p(px(theme::PAD_X))
+                .text_color(color(p.text_muted))
+                .child(match &self.solution_note {
+                    Some(n) => n.clone(),
+                    None => t("tree.empty").to_string(),
+                })
+        });
 
         let left = div()
             .flex()
@@ -293,7 +341,8 @@ impl Render for Shell {
                     .flex_col()
                     .flex_1()
                     .p(px(theme::PAD_X))
-                    .child(tree),
+                    .children(self.explorer.is_some().then_some(tree))
+                    .children(tree_empty),
             );
 
         let code = div()
@@ -394,6 +443,12 @@ impl Render for Shell {
             .bg(color(p.status_bg))
             .text_color(color(p.status_text))
             .child(t("status.ready").to_string())
+            .children(
+                self.explorer
+                    .is_some()
+                    .then(|| self.solution_note.clone())
+                    .flatten(),
+            )
             .children(self.software.then(|| t("gpu.software.warning").to_string()))
             .child(div().flex_1())
             .children(self.debug.as_ref().map(|d| format!("{:.1} ms", d.frame_ms)))

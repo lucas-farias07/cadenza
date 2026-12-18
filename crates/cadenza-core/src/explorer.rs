@@ -1,0 +1,232 @@
+//! The explorer tree (solution > project > folders > files) as plain data, with expand state.
+//! Views draw `rows()`; nothing here knows about the UI.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use crate::solution::Solution;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Solution,
+    Project,
+    /// A project that could not be read; `Row::error` says why.
+    BrokenProject,
+    Folder,
+    File,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub depth: usize,
+    pub kind: Kind,
+    pub name: String,
+    /// The file to open for `File`; the folder or project path otherwise.
+    pub path: PathBuf,
+    pub expanded: bool,
+    pub error: Option<String>,
+}
+
+struct Node {
+    kind: Kind,
+    name: String,
+    path: PathBuf,
+    error: Option<String>,
+    children: Vec<Node>,
+}
+
+pub struct Explorer {
+    root: Node,
+    /// Collapsed state is the default below the solution; this holds what the user opened.
+    expanded: HashSet<PathBuf>,
+}
+
+impl Explorer {
+    pub fn new(solution: &Solution) -> Self {
+        let mut children = Vec::new();
+        for p in &solution.projects {
+            let dir = p.path.parent().unwrap_or(Path::new(""));
+            let mut node = Node {
+                kind: Kind::Project,
+                name: p.name.clone(),
+                path: p.path.clone(),
+                error: None,
+                children: Vec::new(),
+            };
+            for f in &p.files {
+                let rel = f.strip_prefix(dir).unwrap_or(f);
+                insert(&mut node, dir, rel, f);
+            }
+            sort(&mut node);
+            children.push(node);
+        }
+        for (path, msg) in &solution.failed {
+            children.push(Node {
+                kind: Kind::BrokenProject,
+                name: path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                path: path.clone(),
+                error: Some(msg.clone()),
+                children: Vec::new(),
+            });
+        }
+        let name = solution
+            .path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let root = Node {
+            kind: Kind::Solution,
+            name,
+            path: solution.path.clone(),
+            error: None,
+            children,
+        };
+        Self {
+            expanded: HashSet::from([root.path.clone()]),
+            root,
+        }
+    }
+
+    pub fn toggle(&mut self, path: &Path) {
+        if !self.expanded.remove(path) {
+            self.expanded.insert(path.to_path_buf());
+        }
+    }
+
+    /// The visible rows, top to bottom.
+    pub fn rows(&self) -> Vec<Row> {
+        let mut out = Vec::new();
+        self.walk(&self.root, 0, &mut out);
+        out
+    }
+
+    fn walk(&self, n: &Node, depth: usize, out: &mut Vec<Row>) {
+        let expanded = self.expanded.contains(&n.path);
+        out.push(Row {
+            depth,
+            kind: n.kind,
+            name: n.name.clone(),
+            path: n.path.clone(),
+            expanded,
+            error: n.error.clone(),
+        });
+        if expanded {
+            for c in &n.children {
+                self.walk(c, depth + 1, out);
+            }
+        }
+    }
+}
+
+fn insert(parent: &mut Node, dir: &Path, rel: &Path, full: &Path) {
+    let mut comps = rel.components();
+    let Some(first) = comps.next() else { return };
+    let rest = comps.as_path();
+    let name = first.as_os_str().to_string_lossy().into_owned();
+    if rest.as_os_str().is_empty() {
+        parent.children.push(Node {
+            kind: Kind::File,
+            name,
+            path: full.to_path_buf(),
+            error: None,
+            children: Vec::new(),
+        });
+        return;
+    }
+    let folder_path = dir.join(&name);
+    let at = match parent
+        .children
+        .iter()
+        .position(|c| c.kind == Kind::Folder && c.path == folder_path)
+    {
+        Some(i) => i,
+        None => {
+            parent.children.push(Node {
+                kind: Kind::Folder,
+                name,
+                path: folder_path.clone(),
+                error: None,
+                children: Vec::new(),
+            });
+            parent.children.len() - 1
+        }
+    };
+    insert(&mut parent.children[at], &folder_path, rest, full);
+}
+
+/// Folders first, then files, each alphabetical (case-insensitive).
+fn sort(n: &mut Node) {
+    let mut by_name: BTreeMap<(bool, String), Node> = BTreeMap::new();
+    for mut c in std::mem::take(&mut n.children) {
+        sort(&mut c);
+        by_name.insert((c.kind != Kind::Folder, c.name.to_lowercase()), c);
+    }
+    n.children = by_name.into_values().collect();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solution::Project;
+
+    fn solution() -> Solution {
+        let f = |s: &str| PathBuf::from(format!("/r/Api/{s}"));
+        Solution {
+            path: "/r/Shop.slnx".into(),
+            projects: vec![Project {
+                name: "Api".into(),
+                path: "/r/Api/Api.csproj".into(),
+                target_frameworks: vec!["net10.0".into()],
+                files: vec![
+                    f("Program.cs"),
+                    f("Services/Order.cs"),
+                    f("Services/Deep/X.cs"),
+                ],
+            }],
+            failed: vec![("/r/Bad/Bad.csproj".into(), "NETSDK1045".into())],
+        }
+    }
+
+    fn names(e: &Explorer) -> Vec<(usize, String)> {
+        e.rows().into_iter().map(|r| (r.depth, r.name)).collect()
+    }
+
+    #[test]
+    fn explorer_starts_with_solution_open_and_projects_collapsed() {
+        let e = Explorer::new(&solution());
+        assert_eq!(
+            names(&e),
+            [
+                (0, "Shop.slnx".into()),
+                (1, "Api".into()),
+                (1, "Bad".into())
+            ]
+        );
+        assert_eq!(e.rows()[2].kind, Kind::BrokenProject);
+        assert_eq!(e.rows()[2].error.as_deref(), Some("NETSDK1045"));
+    }
+
+    #[test]
+    fn explorer_expands_folders_first_then_files() {
+        let mut e = Explorer::new(&solution());
+        e.toggle(Path::new("/r/Api/Api.csproj"));
+        e.toggle(Path::new("/r/Api/Services"));
+        assert_eq!(
+            names(&e),
+            [
+                (0, "Shop.slnx".into()),
+                (1, "Api".into()),
+                (2, "Services".into()),
+                (3, "Deep".into()),
+                (3, "Order.cs".into()),
+                (2, "Program.cs".into()),
+                (1, "Bad".into()),
+            ]
+        );
+        e.toggle(Path::new("/r/Api/Services"));
+        assert_eq!(e.rows().len(), 5);
+    }
+}

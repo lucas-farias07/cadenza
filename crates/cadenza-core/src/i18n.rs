@@ -54,6 +54,16 @@ const EN: &[(&str, &str)] = &[
     ("tab.errors", "Errors"),
     ("tab.output", "Output"),
     ("output.build_started", "Build started..."),
+    ("solution.loading", "Loading solution..."),
+    (
+        "solution.dotnet_missing",
+        "No .NET SDK found. Install one from https://dotnet.microsoft.com/download",
+    ),
+    ("solution.failed", "Could not open the solution:"),
+    (
+        "tree.empty",
+        "No solution open. Start with: cadenza <file.sln|file.slnx>",
+    ),
     ("status.ready", "Ready"),
     ("status.errors", "Errors"),
     ("status.warnings", "Warnings"),
@@ -96,6 +106,16 @@ const PT_BR: &[(&str, &str)] = &[
     ("tab.errors", "Erros"),
     ("tab.output", "Saída"),
     ("output.build_started", "Compilação iniciada..."),
+    ("solution.loading", "Carregando solução..."),
+    (
+        "solution.dotnet_missing",
+        "SDK do .NET não encontrado. Instale em https://dotnet.microsoft.com/download",
+    ),
+    ("solution.failed", "Não foi possível abrir a solução:"),
+    (
+        "tree.empty",
+        "Nenhuma solução aberta. Inicie com: cadenza <arquivo.sln|arquivo.slnx>",
+    ),
     ("status.ready", "Pronto"),
     ("status.errors", "Erros"),
     ("status.warnings", "Avisos"),
