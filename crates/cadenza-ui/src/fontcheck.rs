@@ -8,6 +8,7 @@ use gpui::{
 use gpui_platform::application;
 
 use crate::fonts::{self, CODE_FAMILY, UI_FAMILY};
+use crate::theme::{self, LIGHT};
 
 const SAMPLES: &[(&str, &str)] = &[
     (
@@ -32,21 +33,24 @@ impl Render for Check {
         let mut root = div()
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .p(px(12.))
+            .gap(px(theme::GAP_TIGHT))
+            .p(px(theme::CODE_GAP))
             .size_full()
-            .bg(rgb(0xFFFFFF))
-            .text_color(rgb(0x111111));
-        for (family, size_px) in [(CODE_FAMILY, 14.), (UI_FAMILY, 14.)] {
+            .bg(rgb(LIGHT.pane))
+            .text_color(rgb(LIGHT.text));
+        for (family, size_px) in [
+            (CODE_FAMILY, theme::FONT_SIZE_SAMPLE),
+            (UI_FAMILY, theme::FONT_SIZE_SAMPLE),
+        ] {
             for (ligatures, features) in [
                 ("ligatures ON", FontFeatures::default()),
                 ("ligatures OFF", FontFeatures::disable_ligatures()),
             ] {
                 root = root.child(
                     div()
-                        .mt(px(8.))
-                        .text_size(px(11.))
-                        .text_color(rgb(0x777777))
+                        .mt(px(theme::PAD_WIDE))
+                        .text_size(px(theme::FONT_SIZE_SMALL))
+                        .text_color(rgb(LIGHT.text_muted))
                         .child(format!("{family} — {ligatures}")),
                 );
                 for (name, text) in SAMPLES {
@@ -69,7 +73,14 @@ pub fn run() {
         .with_assets(crate::assets::Assets)
         .run(|cx: &mut App| {
             fonts::register(cx);
-            let bounds = Bounds::centered(None, size(px(1000.), px(900.)), cx);
+            let bounds = Bounds::centered(
+                None,
+                size(
+                    px(theme::FONT_CHECK_WINDOW.0),
+                    px(theme::FONT_CHECK_WINDOW.1),
+                ),
+                cx,
+            );
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),

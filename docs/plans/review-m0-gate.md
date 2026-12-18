@@ -23,7 +23,9 @@ none - ordinary code and measurements.
 6. Fonts: embed Cascadia Code (R/B/I) and Inter (R/B) with licence files in `fonts/`; credits page text. Test `calt` toggle in GPUI; render `|>`, `->`, `<-`, accented pt-BR text, and a long F# pipeline in both fonts. If the toggle fails, add Cascadia Mono and switch files. System-font fallback for CJK/missing glyphs.
 7. Graphics: detect no adapter and show a clear message naming `vulkaninfo --summary` (no panic, no blank window); software-renderer flag with visible slow warning; check whether GPUI can prefer the integrated GPU and log the chosen adapter; no buffers larger than the window.
    update: the no-adapter message is printed to stderr (exit 1), not shown in a window: without a GPU there is nothing to draw it with. Whether to also try a desktop dialog (zenity/kdialog) is the user's call.
-8. Measurements (`scripts/measure.sh`): time to visible window, idle CPU over 60 s, RSS with GPU-path memory reported separately, frame HUD behind `--fps`. Run on this machine and on the user's oldest real hardware (user must name it); VM only for the no-adapter message and llvmpipe. Record the glibc 2.27 `cargo-zigbuild` result.
+8. Measurements (`scripts/measure.sh`): time to visible window, idle CPU over 60 s, RSS with GPU-path memory reported separately, frame HUD behind `--fps`.
+   - update: the flag is `--debug` (first-frame log plus frame-time readout); `gpui-fps` was not needed.
+   Run on this machine and on the user's oldest real hardware (user must name it); VM only for the no-adapter message and llvmpipe. Record the glibc 2.27 `cargo-zigbuild` result.
 9. README and About text: C# and F#, "early development" line, plain graphics requirement (only what was seen to run). Give the user the GitHub About text to paste; do not push.
 10. [NOW] Gate: fmt, clippy -D warnings, test, deny; commit; hand-verify list; STOP and wait for approval.
 

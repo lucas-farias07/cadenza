@@ -3,7 +3,7 @@
 # Run inside the Nix shell, in a graphical session:
 #   nix-shell project.nix --run "sh scripts/measure.sh [--seconds N]"      (default 60 s idle sample)
 #   nix-shell project.nix --run "sh scripts/measure.sh --full"             (adds the glibc 2.27 build)
-# Numbers from a VM or llvmpipe are NOT speed numbers (see docs/plans/todo-m0-gate.md).
+# Numbers from a VM or llvmpipe are NOT speed numbers (see docs/plans/review-m0-gate.md).
 set -e
 cd "$(dirname "$0")/.."
 SECS=60; FULL=
@@ -13,7 +13,14 @@ BIN=target/release/cadenza-app
 LOG=$(mktemp); trap 'kill $PID 2>/dev/null; rm -f "$LOG"' EXIT
 "$BIN" --debug >"$LOG" 2>&1 &
 PID=$!
-sleep 6   # let start-up settle
+# Wait (up to 20 s) for the first frame, then let start-up settle; fail loudly if the app died.
+i=0; until grep -q 'first frame' "$LOG" 2>/dev/null; do
+  kill -0 $PID 2>/dev/null || { echo "app exited early:" >&2; cat "$LOG" >&2; exit 1; }
+  i=$((i+1)); [ $i -gt 200 ] && { echo "no first frame after 20 s" >&2; exit 1; }
+  sleep 0.1
+done
+sleep 3
+kill -0 $PID 2>/dev/null || { echo "app exited after start-up:" >&2; cat "$LOG" >&2; exit 1; }
 
 echo "adapter:      $(grep -m1 'adapter in use' "$LOG" | sed 's/.*adapter in use: //')"
 echo "first frame:  $(grep -m1 'first frame' "$LOG" | sed 's/.*first frame after //') (from the start of run(), includes the adapter check)"
@@ -22,7 +29,7 @@ echo "first frame:  $(grep -m1 'first frame' "$LOG" | sed 's/.*first frame after
 awk '
   /^Rss:/ { rss += $2; if (gpu) g += $2 }
   /^[0-9a-f]+-[0-9a-f]+ / { gpu = ($6 ~ /(\/dev\/dri|nvidia|libvulkan|vulkan|mesa|libgallium|libLLVM|libEGL|libGL|libdrm|iris|radeon|lvp)/) }
-  END { printf "RSS total:    %d MB\n  of which GPU-path mappings (driver libraries and device memory): %d MB\n  everything else: %d MB\n", rss/1024, g/1024, (rss-g)/1024 }
+  END { printf "RSS total:    %d MB\n  of which GPU-path mappings (driver libraries and device nodes): %d MB\n  everything else (includes anonymous driver memory): %d MB\n", rss/1024, g/1024, (rss-g)/1024 }
 ' /proc/$PID/smaps
 grep -E '^(RssAnon|RssFile|RssShmem):' /proc/$PID/status | tr -s ' \t' ' ' | tr '\n' ';'; echo
 
@@ -34,5 +41,6 @@ awk -v a="$T0" -v b="$T1" -v hz="$HZ" -v s="$SECS" 'BEGIN { printf "idle CPU:   
 
 if [ -n "$FULL" ]; then
   echo "glibc 2.27 build:"
-  cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.27 -p cadenza-app 2>&1 | tail -3
+  cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.27 -p cadenza-app >"$LOG" 2>&1 \
+    && echo "  ok" || { tail -5 "$LOG"; echo "  FAILED"; exit 1; }
 fi

@@ -1,13 +1,15 @@
-//! Start-up graphics check. GPUI silently accepts a software renderer and picks a discrete GPU
-//! over an integrated one, and it panics when no display library loads; Cadenza wants a plain
-//! message instead, so it looks at the adapters first.
+//! Start-up graphics check. GPUI silently accepts a software renderer and panics when no display
+//! library loads; Cadenza wants a plain message instead, so it looks at the adapters first.
+//! GPUI's own choice (the compositor's GPU, else discrete) is kept unless `--prefer-igpu` is given.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cadenza_core::i18n::t;
-use wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
+use wgpu::{Backend, Backends, DeviceType, Instance, InstanceDescriptor};
 
 pub const SOFTWARE_FLAG: &str = "--software-render";
+/// Opt in to the integrated GPU on two-GPU machines (less power). Becomes a setting in M1.
+pub const PREFER_IGPU_FLAG: &str = "--prefer-igpu";
 
 pub enum Check {
     /// Run. `software` is true when the only adapter is a CPU renderer and the user allowed it.
@@ -49,7 +51,7 @@ fn no_adapter_message() -> String {
     )
 }
 
-pub fn check(allow_software: bool) -> Check {
+pub fn check(allow_software: bool, prefer_igpu: bool) -> Check {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none() {
         return Check::Stop(format!(
             "{}\n{}",
@@ -82,17 +84,19 @@ pub fn check(allow_software: bool) -> Check {
             Check::Run { software: true }
         };
     }
-    // Laptops with two GPUs: prefer the integrated one (GPUI would take the discrete one).
-    // The user's own GPUI_DEVICE_ID always wins. GPUI falls back to another adapter if this one
-    // cannot show the window.
-    if std::env::var_os("GPUI_DEVICE_ID").is_none()
-        && hardware(DeviceType::IntegratedGpu)
+    // Opt-in only: the user's own GPUI_DEVICE_ID always wins, and a Vulkan adapter with a real
+    // device id is required (GL adapters report 0, which GPUI ignores).
+    if prefer_igpu
+        && std::env::var_os("GPUI_DEVICE_ID").is_none()
         && hardware(DeviceType::DiscreteGpu)
-        && let Some(igpu) = adapters
-            .iter()
-            .find(|a| a.device_type == DeviceType::IntegratedGpu)
+        && let Some(igpu) = adapters.iter().find(|a| {
+            a.device_type == DeviceType::IntegratedGpu
+                && a.backend == Backend::Vulkan
+                && a.device & 0xffff != 0
+        })
     {
-        // Safety: called at start-up before any other thread of ours exists.
+        // Safety: GPUI has not started yet and Cadenza starts no threads of its own before this;
+        // the driver threads wgpu may have spawned never read the environment.
         unsafe { std::env::set_var("GPUI_DEVICE_ID", format!("{:04x}", igpu.device & 0xffff)) };
     }
     Check::Run { software: false }

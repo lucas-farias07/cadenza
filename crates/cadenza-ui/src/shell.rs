@@ -50,6 +50,13 @@ const TREE: &[TreeRow] = &[
 ];
 const SELECTED_ROW: usize = 3;
 
+// Dummy data until the model exists (milestone 1+): not translated, see docs/architecture.md.
+const DUMMY_TABS: [&str; 2] = ["OrderService.cs", "Program.cs"];
+const DUMMY_DIAGNOSTIC: &str = "CS0219: 'retries' is assigned but its value is never used";
+const DUMMY_DIAGNOSTIC_AT: &str = "OrderService.cs:10";
+const DUMMY_COUNTS: [&str; 2] = ["0", "1"];
+const DUMMY_STATUS: [&str; 2] = ["C# 14", ".NET 10"];
+
 const CODE: &[&str] = &[
     "namespace Shop.Api.Services;",
     "",
@@ -108,7 +115,7 @@ fn color(hex: u32) -> Hsla {
 fn icon(name: &'static str, hex: u32) -> impl IntoElement {
     svg()
         .path(format!("icons/{name}.svg"))
-        .size(px(14.))
+        .size(px(theme::ICON_SIZE))
         .flex_none()
         .text_color(color(hex))
 }
@@ -138,8 +145,8 @@ fn tab(
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(4.))
-        .px(px(8.))
+        .gap(px(theme::GAP_TIGHT))
+        .px(px(theme::PAD_WIDE))
         .border_t(px(theme::TAB_MARKER))
         .border_color(if active {
             color(p.accent)
@@ -167,7 +174,7 @@ fn button(
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(4.))
+        .gap(px(theme::GAP_TIGHT))
         .cursor_pointer()
         .child(icon(icon_name, p.text));
     if let Some(label) = label {
@@ -240,8 +247,8 @@ impl Render for Shell {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(4.))
-                            .pl(px(r.depth as f32 * 10.))
+                            .gap(px(theme::GAP_TIGHT))
+                            .pl(px(r.depth as f32 * theme::TREE_INDENT))
                             .child(icon(r.icon, p.text_muted))
                             .child(r.name);
                         if i == SELECTED_ROW {
@@ -264,7 +271,7 @@ impl Render for Shell {
             .border_color(color(p.border))
             .child(
                 row(p)
-                    .gap(px(4.))
+                    .gap(px(theme::GAP_TIGHT))
                     .child(tab(
                         "lt-files",
                         p,
@@ -289,25 +296,24 @@ impl Render for Shell {
                     .child(tree),
             );
 
-        let code =
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .p(px(8.))
-                .children(CODE.iter().enumerate().map(|(i, line)| {
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(px(12.))
-                        .child(
-                            div()
-                                .w(px(18.))
-                                .text_color(color(p.text_muted))
-                                .child((i + 1).to_string()),
-                        )
-                        .child(div().font_family(crate::fonts::CODE_FAMILY).child(*line))
-                }));
+        let code = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .p(px(theme::PAD_WIDE))
+            .children(CODE.iter().enumerate().map(|(i, line)| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(theme::CODE_GAP))
+                    .child(
+                        div()
+                            .w(px(theme::LINE_NUMBER_WIDTH))
+                            .text_color(color(p.text_muted))
+                            .child((i + 1).to_string()),
+                    )
+                    .child(div().font_family(crate::fonts::CODE_FAMILY).child(*line))
+            }));
         let editor = div()
             .flex()
             .flex_col()
@@ -315,14 +321,14 @@ impl Render for Shell {
             .bg(color(p.pane))
             .child(
                 row(p)
-                    .gap(px(4.))
-                    .child(tab("et-order", p, None, "OrderService.cs".into(), true))
-                    .child(tab("et-program", p, None, "Program.cs".into(), false)),
+                    .gap(px(theme::GAP_TIGHT))
+                    .child(tab("et-order", p, None, DUMMY_TABS[0].into(), true))
+                    .child(tab("et-program", p, None, DUMMY_TABS[1].into(), false)),
             )
             .child(code);
 
         let bottom_tabs = row(p)
-            .gap(px(4.))
+            .gap(px(theme::GAP_TIGHT))
             .child(
                 tab(
                     "bt-errors",
@@ -353,18 +359,18 @@ impl Render for Shell {
             row(p)
                 .border_b_0()
                 .child(icon("triangle-alert", p.warning))
-                .child("CS0219: 'retries' is assigned but its value is never used")
+                .child(DUMMY_DIAGNOSTIC)
                 .child(
                     div()
                         .ml_auto()
                         .text_color(color(p.text_muted))
-                        .child("OrderService.cs:10"),
+                        .child(DUMMY_DIAGNOSTIC_AT),
                 )
                 .into_any_element()
         } else {
             div()
                 .p(px(theme::PAD_X))
-                .child("Build started...")
+                .child(t("output.build_started").to_string())
                 .into_any_element()
         };
         let bottom = div()
@@ -383,7 +389,7 @@ impl Render for Shell {
             .flex_row()
             .items_center()
             .gap(px(theme::GAP))
-            .px(px(8.))
+            .px(px(theme::PAD_WIDE))
             .py(px(theme::PAD_Y))
             .bg(color(p.status_bg))
             .text_color(color(p.status_text))
@@ -392,11 +398,11 @@ impl Render for Shell {
             .child(div().flex_1())
             .children(self.debug.as_ref().map(|d| format!("{:.1} ms", d.frame_ms)))
             .child(icon("circle-x", p.status_text))
-            .child("0")
+            .child(DUMMY_COUNTS[0])
             .child(icon("triangle-alert", p.status_text))
-            .child("1")
-            .child("C# 14")
-            .child(".NET 10");
+            .child(DUMMY_COUNTS[1])
+            .child(DUMMY_STATUS[0])
+            .child(DUMMY_STATUS[1]);
 
         div()
             .flex()
