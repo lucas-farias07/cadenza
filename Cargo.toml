@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/cadenza-core", "crates/cadenza-ui", "crates/cadenza-app"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+cadenza-core = { path = "crates/cadenza-core" }
+cadenza-ui = { path = "crates/cadenza-ui" }
+gpui = "=0.3.0"
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

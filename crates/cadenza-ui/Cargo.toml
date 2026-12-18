@@ -1,0 +1,13 @@
+[package]
+name = "cadenza-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Cadenza GPUI views."
+
+[dependencies]
+cadenza-core.workspace = true
+gpui.workspace = true
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
