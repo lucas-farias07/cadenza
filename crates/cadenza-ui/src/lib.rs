@@ -1,6 +1,7 @@
 //! Cadenza GPUI views.
 
 mod mount;
+pub mod theme;
 
 pub use mount::{MountedView, ViewBuilder, mount_modules};
 

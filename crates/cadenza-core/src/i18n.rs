@@ -1,0 +1,130 @@
+//! The one translation layer. Every UI string is a key looked up here; English is the default.
+//! A missing key shows the key itself (visible, never a panic); the tests keep both tables in step.
+
+use std::sync::atomic::{AtomicU8, Ordering};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Lang {
+    #[default]
+    En,
+    PtBr,
+}
+
+static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_lang(lang: Lang) {
+    CURRENT.store(lang as u8, Ordering::Relaxed);
+}
+
+pub fn lang() -> Lang {
+    if CURRENT.load(Ordering::Relaxed) == 1 {
+        Lang::PtBr
+    } else {
+        Lang::En
+    }
+}
+
+/// Looks `key` up in the current language, falling back to English, then to the key.
+pub fn t(key: &str) -> &str {
+    let table = if lang() == Lang::PtBr { PT_BR } else { EN };
+    // shortcut: linear scan, a few dozen keys; switch to a sorted table + binary search past ~500.
+    find(table, key).or_else(|| find(EN, key)).unwrap_or(key)
+}
+
+fn find<'a>(table: &'a [(&str, &str)], key: &str) -> Option<&'a str> {
+    table.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+}
+
+const EN: &[(&str, &str)] = &[
+    ("menu.file", "File"),
+    ("menu.edit", "Edit"),
+    ("menu.view", "View"),
+    ("menu.build", "Build"),
+    ("menu.debug", "Debug"),
+    ("menu.tools", "Tools"),
+    ("menu.help", "Help"),
+    ("toolbar.menu", "Menu"),
+    ("toolbar.build", "Build"),
+    ("toolbar.run", "Run"),
+    ("toolbar.debug", "Debug"),
+    ("toolbar.stop", "Stop"),
+    ("toolbar.theme", "Theme"),
+    ("tab.files", "Files"),
+    ("tab.git", "Git"),
+    ("tab.errors", "Errors"),
+    ("tab.output", "Output"),
+    ("status.ready", "Ready"),
+    ("status.errors", "Errors"),
+    ("status.warnings", "Warnings"),
+    ("gpu.none.title", "No usable graphics adapter found"),
+    (
+        "gpu.none.body",
+        "Cadenza draws on the GPU and needs a working Vulkan driver. Run `vulkaninfo --summary` to see what your system offers.",
+    ),
+    (
+        "gpu.none.software",
+        "Run with --software-render to use the CPU renderer. It works, but it will be slow.",
+    ),
+    (
+        "gpu.software.warning",
+        "Software renderer: expect slow drawing.",
+    ),
+];
+
+const PT_BR: &[(&str, &str)] = &[
+    ("menu.file", "Arquivo"),
+    ("menu.edit", "Editar"),
+    ("menu.view", "Exibir"),
+    ("menu.build", "Compilar"),
+    ("menu.debug", "Depurar"),
+    ("menu.tools", "Ferramentas"),
+    ("menu.help", "Ajuda"),
+    ("toolbar.menu", "Menu"),
+    ("toolbar.build", "Compilar"),
+    ("toolbar.run", "Executar"),
+    ("toolbar.debug", "Depurar"),
+    ("toolbar.stop", "Parar"),
+    ("toolbar.theme", "Tema"),
+    ("tab.files", "Arquivos"),
+    ("tab.git", "Git"),
+    ("tab.errors", "Erros"),
+    ("tab.output", "Saída"),
+    ("status.ready", "Pronto"),
+    ("status.errors", "Erros"),
+    ("status.warnings", "Avisos"),
+    (
+        "gpu.none.title",
+        "Nenhum adaptador gráfico utilizável foi encontrado",
+    ),
+    (
+        "gpu.none.body",
+        "O Cadenza desenha na GPU e precisa de um driver Vulkan funcionando. Execute `vulkaninfo --summary` para ver o que o seu sistema oferece.",
+    ),
+    (
+        "gpu.none.software",
+        "Execute com --software-render para usar o renderizador por CPU. Funciona, mas será lento.",
+    ),
+    (
+        "gpu.software.warning",
+        "Renderizador por software: o desenho será lento.",
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_tables_have_the_same_keys_and_no_empty_text() {
+        fn keys<'a>(t: &[(&'a str, &str)]) -> Vec<&'a str> {
+            t.iter().map(|(k, _)| *k).collect()
+        }
+        assert_eq!(keys(EN), keys(PT_BR));
+        assert!(EN.iter().chain(PT_BR).all(|(_, v)| !v.is_empty()));
+    }
+
+    #[test]
+    fn unknown_key_is_shown_as_is() {
+        assert_eq!(t("no.such.key"), "no.such.key");
+    }
+}
