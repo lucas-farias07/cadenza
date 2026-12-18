@@ -99,7 +99,10 @@ pub fn check(allow_software: bool, prefer_igpu: bool) -> Check {
         );
     }
     let hardware = |t: DeviceType| adapters.iter().any(|a| a.device_type == t);
-    let has_hardware = adapters.iter().any(|a| a.device_type != DeviceType::Cpu);
+    // GPUI draws through Vulkan only; a GL-only GPU would pass here and then fail to open a window.
+    let has_hardware = adapters
+        .iter()
+        .any(|a| a.backend == Backend::Vulkan && a.device_type != DeviceType::Cpu);
 
     if !has_hardware {
         return if adapters.is_empty() || !allow_software {

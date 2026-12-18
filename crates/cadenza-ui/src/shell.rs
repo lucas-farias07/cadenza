@@ -616,7 +616,7 @@ impl Shell {
             .as_ref()?
             .projects
             .iter()
-            .find(|p| p.files.iter().any(|f| f == file))?;
+            .find(|p| p.files.binary_search(&file.to_path_buf()).is_ok())?;
         project.csharp_label(file)
     }
 }

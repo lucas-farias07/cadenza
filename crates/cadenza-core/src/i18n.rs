@@ -118,6 +118,11 @@ const EN: &[(&str, &str)] = &[
     ("tab.cancel", "Cancel"),
     ("save.failed", "Could not save:"),
     ("open.failed", "Could not open the file:"),
+    ("open.not_file", "Not a regular file:"),
+    (
+        "open.too_big",
+        "File is too large to edit yet (limit 10 MB):",
+    ),
     (
         "tree.empty",
         "No solution open. Start with: cadenza <file.sln|file.slnx>",
@@ -228,6 +233,11 @@ const PT_BR: &[(&str, &str)] = &[
     ("tab.cancel", "Cancelar"),
     ("save.failed", "Não foi possível salvar:"),
     ("open.failed", "Não foi possível abrir o arquivo:"),
+    ("open.not_file", "Não é um arquivo comum:"),
+    (
+        "open.too_big",
+        "Arquivo grande demais para editar por enquanto (limite 10 MB):",
+    ),
     (
         "tree.empty",
         "Nenhuma solução aberta. Inicie com: cadenza <arquivo.sln|arquivo.slnx>",

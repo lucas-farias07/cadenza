@@ -53,13 +53,22 @@ impl Explorer {
                 error: None,
                 children: Vec::new(),
             };
-            for f in &p.files {
-                // A file outside the project folder (a linked file) sits directly under the project.
-                let rel = f
-                    .strip_prefix(dir)
-                    .ok()
-                    .or_else(|| f.file_name().map(Path::new))
-                    .unwrap_or(f);
+            // A file outside the project folder (a linked file) sits directly under the project.
+            let mut files: Vec<(&Path, &PathBuf)> = p
+                .files
+                .iter()
+                .map(|f| {
+                    let rel = f
+                        .strip_prefix(dir)
+                        .ok()
+                        .or_else(|| f.file_name().map(Path::new))
+                        .unwrap_or(f);
+                    (rel, f)
+                })
+                .collect();
+            // Sorted, so a folder's files are adjacent and `insert` only looks at the last child.
+            files.sort();
+            for (rel, f) in files {
                 insert(&mut node, dir, rel, f);
             }
             sort(&mut node);
@@ -144,11 +153,11 @@ fn insert(parent: &mut Node, dir: &Path, rel: &Path, full: &Path) {
     let folder_path = dir.join(&name);
     let at = match parent
         .children
-        .iter()
-        .position(|c| c.kind == Kind::Folder && c.path == folder_path)
+        .last()
+        .is_some_and(|c| c.kind == Kind::Folder && c.path == folder_path)
     {
-        Some(i) => i,
-        None => {
+        true => parent.children.len() - 1,
+        false => {
             parent.children.push(Node {
                 kind: Kind::Folder,
                 name,
@@ -171,7 +180,8 @@ fn sort(n: &mut Node) {
             (
                 c.kind != Kind::Folder,
                 c.name.to_lowercase(),
-                c.name.clone(),
+                // Two linked files can share a name: the path keeps both.
+                format!("{}\0{}", c.name, c.path.display()),
             ),
             c,
         );
@@ -255,5 +265,15 @@ mod tests {
         e.toggle(Path::new("/r/Api/Api.csproj"));
         let n: Vec<_> = names(&e).into_iter().map(|(_, n)| n).collect();
         assert_eq!(n, ["Shop.slnx", "Api", "A.cs", "a.cs", "Linked.cs", "Bad"]);
+    }
+
+    #[test]
+    fn explorer_keeps_two_linked_files_with_the_same_name() {
+        let mut sol = solution();
+        sol.projects[0].files = vec!["/x/Same.cs".into(), "/y/Same.cs".into()];
+        let mut e = Explorer::new(&sol);
+        e.toggle(Path::new("/r/Api/Api.csproj"));
+        let n: Vec<_> = names(&e).into_iter().map(|(_, n)| n).collect();
+        assert_eq!(n, ["Shop.slnx", "Api", "Same.cs", "Same.cs", "Bad"]);
     }
 }

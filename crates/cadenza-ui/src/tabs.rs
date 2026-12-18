@@ -76,10 +76,24 @@ fn language_for(path: &Path) -> &'static str {
     }
 }
 
+/// Until the large-file mode exists (M10 plan), the editor refuses anything bigger.
+const MAX_OPEN_BYTES: u64 = 10 * 1024 * 1024;
+
 impl Shell {
     pub fn open_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         // The same file reached through a symlink or `./` must not open twice.
         let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        // A FIFO or device would hang the UI thread; a huge file would eat memory.
+        let refuse = match std::fs::metadata(path) {
+            Ok(m) if !m.is_file() => Some("open.not_file"),
+            Ok(m) if m.len() > MAX_OPEN_BYTES => Some("open.too_big"),
+            _ => None,
+        };
+        if let Some(key) = refuse {
+            self.tabs.error = Some(format!("{} {}", t(key), path.display()));
+            cx.notify();
+            return;
+        }
         let id = match self.tabs.docs.open(path) {
             Ok(id) => id,
             Err(e) => {

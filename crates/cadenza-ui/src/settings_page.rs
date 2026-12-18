@@ -48,6 +48,9 @@ impl Shell {
     ) {
         let mut new = self.settings.get().clone();
         edit(&mut new);
+        if new == *self.settings.get() {
+            return; // blur or Enter without a change must not rewrite the file
+        }
         self.settings_error = self
             .settings
             .set(new)
